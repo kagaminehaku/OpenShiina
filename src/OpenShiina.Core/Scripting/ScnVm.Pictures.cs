@@ -196,21 +196,25 @@ public sealed partial class ScnVm
             return;
         if (bytes == 4)
         {
-            var row = new byte[(line >>> 2) * 4];
-            for (int k = 0; k < row.Length; k += 4)
-                BitConverter.TryWriteBytes(row.AsSpan(k), color);
+            // each row filled in place, a row after the other (as the executable writes them)
+            int length = (line >>> 2) * 4;
             for (int r = 0; r < h; r++, dst += stride)
-                WriteBytes(dst, row);
+                System.Runtime.InteropServices.MemoryMarshal.Cast<byte, uint>(Bytes(dst, length)).Fill((uint)color);
             return;
         }
-        byte b0 = (byte)(color >> 16), b1 = (byte)(color >> 24), b2 = (byte)(color >> 8);
+        // 3 bytes a pixel: one row of the pattern, copied into each row in turn
+        if (line <= 0)
+            return;
+        var pattern = new byte[line + 2];
+        pattern[0] = (byte)(color >> 16);
+        pattern[1] = (byte)(color >> 24);
+        pattern[2] = (byte)(color >> 8);
+        for (int done = 3; done < pattern.Length; done *= 2)
+            pattern.AsSpan(0, Math.Min(done, pattern.Length - done)).CopyTo(pattern.AsSpan(done));
+        // (the last pixel's three bytes even when line is not a multiple of 3, as the loop wrote them)
+        int written = (line + 2) / 3 * 3;
         for (int r = 0; r < h; r++, dst += stride)
-            for (int k = 0; (uint)k < (uint)line; k += 3)
-            {
-                WriteByte(dst + k, b0);
-                WriteByte(dst + k + 1, b1);
-                WriteByte(dst + k + 2, b2);
-            }
+            WriteBytes(dst, pattern.AsSpan(0, written));
     }
 
     private void RegisterPictures()

@@ -20,6 +20,14 @@ What changed in each release of OpenShiina, the newest first. The downloads are 
 - **The Windows and Linux downloads are one program each**: OpenShiina (or OpenShiinaTools) with
   the runtime inside, next to Formats.Json and the licences, not some hundreds of files; the
   native libraries' debug symbols (100 MB) are left out, the zip is 46 MB instead of 76.
+- **Heavy scenes faster**: Raillore's split screen about 24 frames a second instead of 15 on a PC
+  (sprites mixed 16 bits at a time, the "mask byte 0" copy, 0562 and 055B in vectors; 04C4 shares
+  the target's rows out between threads once a composition); blend32, shift32 and the rule's
+  alpha in vectors (Nukitashi 2's blend32 several times faster).
+- **Every routine of the library's 167 games has a native version** (but Love Revo's, not scanned
+  yet): 25 more (EDEN IV, V and FINAL's and Mahou no Shippo's rule wipe, thumbnails, blocks and
+  rows of about ten games, Niwaka Ane's copy32, Najimi no Oba-chan's enlarge16). ScnBoot, sweep.ps1
+  and newgame.ps1 stop and say so when a game runs a routine without one.
 
 ## 0.8.8 (2026-11-28)
 

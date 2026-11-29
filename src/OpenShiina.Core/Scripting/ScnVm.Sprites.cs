@@ -56,8 +56,42 @@ public sealed partial class ScnVm
             m_composeOrder.Add(((ulong)(uint)Read32(e + 0xC) << 32 | (uint)i, flags));
         }
         m_composeOrder.Sort((x, y) => x.Key.CompareTo(y.Key));
+        // A large list is shared out between the cores once, in bands of the target's rows: each
+        // band draws every entry in order into its own rows (a row's bytes come from the entries
+        // drawn into it alone, so the bytes are the same), in place of waking the cores again
+        // for each large entry
+        long work = 0;
+        foreach (var (key, _) in m_composeOrder)
+            work += SpriteArea(sprites + (int)(uint)key * SpriteSize, target);
+        if (target.Pitch >= clipW * 3 && ParallelRows.Parts(clipH, work) > 1)
+        {
+            ParallelRows.For(clipH, work, (first, last) =>
+            {
+                var band = target with { Pixels = target.Pixels + first * target.Pitch, OriginY = target.OriginY + first, Height = last - first };
+                foreach (var (key, flags) in m_composeOrder)
+                    DrawSprite(sprites + (int)(uint)key * SpriteSize, flags, band, shareRows: false);
+            });
+            return;
+        }
         foreach (var (key, flags) in m_composeOrder)
             DrawSprite(sprites + (int)(uint)key * SpriteSize, flags, target);
+    }
+
+    /// <summary>The pixels of the target an entry's frame covers (0 for none): DrawSprite's clipping, for the work of a list.</summary>
+    private long SpriteArea(int entry, ComposeTarget target)
+    {
+        int picture = Picture(Read32(entry));
+        uint frameIndex = (uint)Read32(entry + 4);
+        if (picture == 0 || frameIndex >= (uint)Read32(picture + 4))
+            return 0;
+        int frame = Read32(picture + 8 + 4 * (int)frameIndex);
+        if (frame == 0)
+            return 0;
+        long x = (long)Read32(entry + 0x10) - target.OriginX + Read32(frame + 8);
+        long y = (long)Read32(entry + 0x14) - target.OriginY + Read32(frame + 0xC);
+        long w = Math.Min(x + Read32(frame), target.Width) - Math.Max(x, 0);
+        long h = Math.Min(y + Read32(frame + 4), target.Height) - Math.Max(y, 0);
+        return w > 0 && h > 0 ? w * h : 0;
     }
 
     private readonly List<(ulong Key, int Flags)> m_composeOrder = new();
@@ -93,8 +127,8 @@ public sealed partial class ScnVm
         }
     }
 
-    /// <summary>FUN_0043A040: clip the frame to the target, then draw its rows.</summary>
-    private void DrawSprite(int entry, int flags, ComposeTarget target)
+    /// <summary>FUN_0043A040: clip the frame to the target, then draw its rows (a large frame's rows on several cores unless <paramref name="shareRows"/> is false).</summary>
+    private void DrawSprite(int entry, int flags, ComposeTarget target, bool shareRows = true)
     {
         int picture = Picture(Read32(entry));
         uint frameIndex = (uint)Read32(entry + 4);
@@ -168,7 +202,7 @@ public sealed partial class ScnVm
         }
         // Each row of a frame goes into its own destination row, so a large frame's rows are
         // shared out between the cores (the sprites themselves stay in order)
-        if (visible > 0 && target.Pitch >= visible * 3 && ParallelRows.Parts(rows, (long)rows * visible) > 1)
+        if (shareRows && visible > 0 && target.Pitch >= visible * 3 && ParallelRows.Parts(rows, (long)rows * visible) > 1)
         {
             var pointers = new int[rows];
             for (int i = 0; i < rows; i++)
@@ -479,7 +513,7 @@ public sealed partial class ScnVm
         for (; i + 4 <= n && s + 16 <= src.Length && d + 16 <= row.Length; i += 4, s += 16, d += 12)
         {
             var v = Vector128.Create(src.Slice(s, 16));
-            var alpha = table == null ? v : Vector128.Create(table[v[0]], 0, 0, 0, table[v[4]], 0, 0, 0, table[v[8]], 0, 0, 0, table[v[12]], 0, 0, 0);
+            var alpha = table == null ? v : Vector128.Create((uint)table[src[s]], table[src[s + 4]], table[src[s + 8]], table[src[s + 12]]).AsByte();
             var lanes = alpha.AsUInt32() & Vector128.Create(0xFFu);
             if (Vector128.EqualsAll(lanes, Vector128<uint>.Zero))
                 continue;
@@ -582,22 +616,20 @@ public sealed partial class ScnVm
         return vector < scalar;
     }
 
-    /// <summary>d + ((s - d) a >> 8) on each byte (BlendByte), in 32-bit lanes.</summary>
+    /// <summary>
+    /// d + ((s - d) a >> 8) on each byte (BlendByte), as (s a + d (256 - a)) >> 8 in 16-bit lanes:
+    /// the same number (adding d 256 before the shift), and at most 255 x 256.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static Vector128<byte> Mix(Vector128<byte> source, Vector128<byte> picture, Vector128<byte> alpha)
     {
         var (sLow, sHigh) = Vector128.Widen(source);
         var (dLow, dHigh) = Vector128.Widen(picture);
         var (aLow, aHigh) = Vector128.Widen(alpha);
-        return Vector128.Narrow(Mix(sLow, dLow, aLow), Mix(sHigh, dHigh, aHigh));
-    }
-
-    private static Vector128<ushort> Mix(Vector128<ushort> source, Vector128<ushort> picture, Vector128<ushort> alpha)
-    {
-        var (diffLow, diffHigh) = Vector128.Widen((source - picture).AsInt16());
-        var (aLow, aHigh) = Vector128.Widen(alpha);
-        var low = Vector128.ShiftRightArithmetic(diffLow * aLow.AsInt32(), 8);
-        var high = Vector128.ShiftRightArithmetic(diffHigh * aHigh.AsInt32(), 8);
-        return Vector128.Narrow(low, high).AsUInt16() + picture;
+        var whole = Vector128.Create((ushort)256);
+        var low = Vector128.ShiftRightLogical(sLow * aLow + dLow * (whole - aLow), 8);
+        var high = Vector128.ShiftRightLogical(sHigh * aHigh + dHigh * (whole - aHigh), 8);
+        return Vector128.Narrow(low, high);
     }
 
     /// <summary>A run into the row: n pixels from src[s] to row[d] (row[d] is at memory address <paramref name="address"/>).</summary>
@@ -636,7 +668,9 @@ public sealed partial class ScnVm
             {
                 int a = src[s];
                 byte b = src[s + 1], g = src[s + 2], r = src[s + 3];
-                for (int i = 0; i < n; i++, d += 3)
+                int done = n >= 16 && Vector128.IsHardwareAccelerated ? BlendColour(row.Slice(d, n * 3), a, b, g, r) / 3 : 0;
+                d += done * 3;
+                for (int i = done; i < n; i++, d += 3)
                 {
                     BlendByte(row, d, b, a);
                     BlendByte(row, d + 1, g, a);
@@ -676,6 +710,12 @@ public sealed partial class ScnVm
                         left -= 4;
                     }
                 }
+                if (left >= 16 && Vector128.IsHardwareAccelerated)
+                {
+                    int done = BlendBlocks(src.Slice(s + at, left), row.Slice(d + at, left), a);
+                    at += done;
+                    left -= done;
+                }
                 for (; left >= 8; at += 8, left -= 8)
                     for (int q = 0; q < 8; q++)
                         row[d + at + q] = Block(src, row, at + q);
@@ -711,7 +751,15 @@ public sealed partial class ScnVm
                 int abs = address;
                 for (; (abs & 7) != 0; left--, d += 3, abs += 3)
                     TablePixel(row, d);
-                for (int groups = left >> 3; groups > 0; groups--, d += 24, abs += 24)
+                int groups = left >> 3;
+                if (groups >= 2 && Vector128.IsHardwareAccelerated)
+                {
+                    int done = ScaleAddBlocks(row.Slice(d, groups * 24), b, c0, c1, c2);
+                    d += done;
+                    abs += done;
+                    groups -= done / 24;
+                }
+                for (; groups > 0; groups--, d += 24, abs += 24)
                     for (int q = 0; q < 24; q++)
                     {
                         byte c = (q % 3) switch { 0 => c0, 1 => c1, _ => c2 };
@@ -728,7 +776,9 @@ public sealed partial class ScnVm
             {
                 int alpha = blend.T1[src[s]];
                 byte b0 = src[s + 1], g0 = src[s + 2], r0 = src[s + 3];
-                for (int i = 0; i < n; i++, d += 3)
+                int done = n >= 16 && Vector128.IsHardwareAccelerated ? BlendColour(row.Slice(d, n * 3), alpha, b0, g0, r0) / 3 : 0;
+                d += done * 3;
+                for (int i = done; i < n; i++, d += 3)
                 {
                     BlendByte(row, d, b0, alpha);
                     BlendByte(row, d + 1, g0, alpha);
@@ -737,6 +787,94 @@ public sealed partial class ScnVm
                 return;
             }
         }
+    }
+
+    /// <summary>
+    /// The 8-byte blocks of DrawRunAlpha's BGR runs, 16 bytes at a time: (s a + d (256 - a)) >> 8
+    /// on each byte, which a + (256 - a) = 256 keeps under 0x10000 and at most 255 (the MMX's
+    /// mask and saturation change nothing). The bytes done, a multiple of 16.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
+    private static int BlendBlocks(ReadOnlySpan<byte> src, Span<byte> row, int a)
+    {
+        var weight = Vector128.Create((ushort)a);
+        var rest = Vector128.Create((ushort)(256 - a));
+        int at = 0;
+        for (; at + 16 <= row.Length; at += 16)
+        {
+            var (sLow, sHigh) = Vector128.Widen(Vector128.Create(src.Slice(at, 16)));
+            var (dLow, dHigh) = Vector128.Widen(Vector128.Create(row.Slice(at, 16)));
+            var low = Vector128.ShiftRightLogical(sLow * weight + dLow * rest, 8);
+            var high = Vector128.ShiftRightLogical(sHigh * weight + dHigh * rest, 8);
+            Vector128.Narrow(low, high).CopyTo(row.Slice(at, 16));
+        }
+        return at;
+    }
+
+    /// <summary>
+    /// The 8-pixel groups of DrawRunAlpha's one-colour runs, two at a time (48 bytes, where the
+    /// colour's bytes come round to the same places): (d (256 - a) >> 8) + the colour's byte
+    /// scaled by a, on each byte (under 255 before the add: the MMX's saturation changes nothing;
+    /// the add wraps as the table's does). The bytes done, a multiple of 48.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
+    private static int ScaleAddBlocks(Span<byte> row, int b, byte c0, byte c1, byte c2)
+    {
+        var rest = Vector128.Create((ushort)b);
+        Span<byte> colours = stackalloc byte[48];
+        for (int q = 0; q < 48; q++)
+            colours[q] = (q % 3) switch { 0 => c0, 1 => c1, _ => c2 };
+        var p0 = Vector128.Create(colours[..16]);
+        var p1 = Vector128.Create(colours.Slice(16, 16));
+        var p2 = Vector128.Create(colours[32..]);
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static Vector128<byte> Scale(Vector128<byte> picture, Vector128<ushort> rest, Vector128<byte> colour)
+        {
+            var (low, high) = Vector128.Widen(picture);
+            return Vector128.Narrow(Vector128.ShiftRightLogical(low * rest, 8), Vector128.ShiftRightLogical(high * rest, 8)) + colour;
+        }
+        int at = 0;
+        for (; at + 48 <= row.Length; at += 48)
+        {
+            Scale(Vector128.Create(row.Slice(at, 16)), rest, p0).CopyTo(row.Slice(at, 16));
+            Scale(Vector128.Create(row.Slice(at + 16, 16)), rest, p1).CopyTo(row.Slice(at + 16, 16));
+            Scale(Vector128.Create(row.Slice(at + 32, 16)), rest, p2).CopyTo(row.Slice(at + 32, 16));
+        }
+        return at;
+    }
+
+    /// <summary>
+    /// A run of one colour with an alpha (methods 5 and up), 16 pixels at a time (48 bytes, where
+    /// the colour's bytes come round to the same places): BlendByte on each byte, as
+    /// (c a + d (256 - a)) >> 8 in 16-bit lanes (see Mix). The bytes done, a multiple of 48.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
+    private static int BlendColour(Span<byte> row, int a, byte c0, byte c1, byte c2)
+    {
+        var rest = Vector128.Create((ushort)(256 - a));
+        Span<ushort> scaled = stackalloc ushort[48];
+        for (int q = 0; q < 48; q++)
+            scaled[q] = (ushort)(((q % 3) switch { 0 => c0, 1 => c1, _ => c2 }) * a);
+        var k0 = Vector128.Create(scaled[..8]);
+        var k1 = Vector128.Create(scaled.Slice(8, 8));
+        var k2 = Vector128.Create(scaled.Slice(16, 8));
+        var k3 = Vector128.Create(scaled.Slice(24, 8));
+        var k4 = Vector128.Create(scaled.Slice(32, 8));
+        var k5 = Vector128.Create(scaled.Slice(40, 8));
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static Vector128<byte> Blend(Vector128<byte> picture, Vector128<ushort> rest, Vector128<ushort> low, Vector128<ushort> high)
+        {
+            var (dLow, dHigh) = Vector128.Widen(picture);
+            return Vector128.Narrow(Vector128.ShiftRightLogical(dLow * rest + low, 8), Vector128.ShiftRightLogical(dHigh * rest + high, 8));
+        }
+        int at = 0;
+        for (; at + 48 <= row.Length; at += 48)
+        {
+            Blend(Vector128.Create(row.Slice(at, 16)), rest, k0, k1).CopyTo(row.Slice(at, 16));
+            Blend(Vector128.Create(row.Slice(at + 16, 16)), rest, k2, k3).CopyTo(row.Slice(at + 16, 16));
+            Blend(Vector128.Create(row.Slice(at + 32, 16)), rest, k4, k5).CopyTo(row.Slice(at + 32, 16));
+        }
+        return at;
     }
 
     /// <summary>FUN_004116A0: a frame's rectangle (x, y, x + width, y + height), or null.</summary>

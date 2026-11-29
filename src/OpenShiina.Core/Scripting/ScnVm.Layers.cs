@@ -5,6 +5,8 @@
 // Source alpha 255 or a transparent destination pixel copies the source; BGR runs become opaque.
 
 using System.Buffers.Binary;
+using System.Runtime.InteropServices;
+using System.Runtime.Intrinsics;
 
 namespace OpenShiina.Scripting;
 
@@ -164,19 +166,23 @@ public sealed partial class ScnVm
                 break;
             }
             case 4:
-            {
                 // ABGR colours over the target
-                for (int i = 0; i < target.Length; i += 4)
-                    BinaryPrimitives.WriteUInt32LittleEndian(target[i..],
-                        Over(BinaryPrimitives.ReadUInt32LittleEndian(target[i..]), BinaryPrimitives.ReadUInt32LittleEndian(source[i..])));
+                OverRun(MemoryMarshal.Cast<byte, uint>(target), MemoryMarshal.Cast<byte, uint>(source[..(n * 4)]));
                 break;
-            }
             default:
             {
-                // One ABGR colour over the target
+                // One ABGR colour over the target: nothing, a fill, or each pixel mixed
                 uint color = BinaryPrimitives.ReadUInt32LittleEndian(source);
-                for (int i = 0; i < target.Length; i += 4)
-                    BinaryPrimitives.WriteUInt32LittleEndian(target[i..], Over(BinaryPrimitives.ReadUInt32LittleEndian(target[i..]), color));
+                var pixels = MemoryMarshal.Cast<byte, uint>(target);
+                if ((color & 0xFF) == 0)
+                    break;
+                if ((color & 0xFF) == 0xFF)
+                {
+                    pixels.Fill(color);
+                    break;
+                }
+                for (int i = 0; i < pixels.Length; i++)
+                    pixels[i] = Over(pixels[i], color);
                 break;
             }
         }
@@ -186,6 +192,37 @@ public sealed partial class ScnVm
     private static readonly uint[] s_inverses = Enumerable.Range(0, 256).Select(a => a == 0 ? 0u : 0x1000000u / (uint)a).ToArray();
 
     /// <summary>One source pixel (alpha, blue, green, red from the low byte up) over a destination pixel.</summary>
+    /// <summary>
+    /// Pixels of their own over the target (Over on each), four at a time where they are all
+    /// clear (nothing to do) or all opaque (copied), the formula on the others.
+    /// </summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveOptimization)]
+    private static void OverRun(Span<uint> target, ReadOnlySpan<uint> source)
+    {
+        int i = 0;
+        if (Vector128.IsHardwareAccelerated)
+        {
+            var low = Vector128.Create(0xFFu);
+            for (; i + 4 <= target.Length; i += 4)
+            {
+                var s = Vector128.Create(source.Slice(i, 4));
+                var alpha = s & low;
+                if (Vector128.EqualsAll(alpha, Vector128<uint>.Zero))
+                    continue;
+                if (Vector128.EqualsAll(alpha, low))
+                {
+                    s.CopyTo(target.Slice(i, 4));
+                    continue;
+                }
+                for (int k = i; k < i + 4; k++)
+                    target[k] = Over(target[k], source[k]);
+            }
+        }
+        for (; i < target.Length; i++)
+            target[i] = Over(target[i], source[i]);
+    }
+
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
     private static uint Over(uint dst, uint source)
     {
         uint sa = source & 0xFF;

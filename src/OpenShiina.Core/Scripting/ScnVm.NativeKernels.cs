@@ -8,6 +8,8 @@
 // differs too, so their signatures do. Some games carry builds of their own (a v2.50 scale32 of
 // v2.47's blocks with "ret", an SSE2 one, Can Fes!'s): each is registered with its signature.
 
+using System.Runtime.Intrinsics;
+
 namespace OpenShiina.Scripting;
 
 public sealed partial class ScnVm
@@ -110,7 +112,8 @@ public sealed partial class ScnVm
                 var rowA = vm.ReadView(pa, bytes, ref spareA, dst, bytes);
                 var rowB = vm.ReadView(pb, bytes, ref spareB, dst, bytes);
                 var output = vm.Bytes(dst, bytes);
-                for (int p = 0; p < bytes; p += 4)
+                int done = Blend32Vectors(rowA, rowB, output, (ushort)w, (ushort)w2);
+                for (int p = done; p < bytes; p += 4)
                 {
                     bool aClear = rowA[p] == 0, bClear = rowB[p] == 0;
                     for (int k = 0; k < 4; k++)
@@ -153,7 +156,8 @@ public sealed partial class ScnVm
                 var top = vm.ReadView(src, bytes + 4, ref spareA, dst, bytes);
                 var bottom = vm.ReadView(src + ss, bytes + 4, ref spareB, dst, bytes);
                 var output = vm.Bytes(dst, bytes);
-                for (int k = 0; k < bytes; k++)
+                int done = Shift32Vectors(top, bottom, output, (ushort)w00, (ushort)w01, (ushort)w10, (ushort)w11);
+                for (int k = done; k < bytes; k++)
                     output[k] = (byte)((ushort)(top[k] * w00 + top[k + 4] * w01 + bottom[k] * w10 + bottom[k + 4] * w11) >> 8);
             }
         });
@@ -374,7 +378,7 @@ public sealed partial class ScnVm
         // START 72F77 is another build of it, the same bytes; Ran→Sem's (v2.47) START 9C8AA, Boku Igai
         // no Otoko o Shiranai Kanojo's (v2.49) 6BDFE, Tanetsuke Mura's (v2.48) E89B3 and Danchi Wife's
         // (v2.47) 9887B, other padding
-        RegisterNative(["27A535558D763B2B8F0008F2476F0FA14EB45AAB", "1C0B5DBD306E520A9EB62FA41DF3484C397A4C39",
+        RegisterNative(["27A535558D763B2B8F0008F2476F0FA14EB45AAB", "1C0B5DBD306E520A9EB62FA41DF3484C397A4C39", "6B79C9AED739257AEF9BAB0178FF39FFCC84D3E2",
                         "B36E81F1360892F4CD8E7B6FE2C8AA0765B2FF23", "91176C1C026354F51ED12B93A2BB29146DD8F02D",
                         "9DFA1CCFC1A847CDC5187D8F50D2C764D14068DC", "7D3557134327F511D131356BAA8B0659C3FA3245"], "enlarge16",
                        (vm, c, a) => vm.Enlarge16Native(c, a, 257, opaque: false));
@@ -397,6 +401,64 @@ public sealed partial class ScnVm
     }
 
     /// <summary>enlarge16's arguments (RegisterNativeKernels) checked, its rectangles enlarged.</summary>
+    /// <summary>
+    /// blend32's rows four pixels at a time: a pixel whose first byte is 0 lends the other picture
+    /// its last three bytes, then each byte (va w + vb w2) in 16-bit lanes (the sum's low 16 bits,
+    /// as the scalar code's &amp; 0xFFFF) >> 8, which is at most 255 (the scalar Math.Min changes
+    /// nothing). The bytes done, a multiple of 16.
+    /// </summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveOptimization)]
+    private static int Blend32Vectors(ReadOnlySpan<byte> rowA, ReadOnlySpan<byte> rowB, Span<byte> output, ushort w, ushort w2)
+    {
+        if (!Vector128.IsHardwareAccelerated)
+            return 0;
+        var low = Vector128.Create(0xFFu);
+        var upper = Vector128.Create(0xFFFFFF00u);
+        var wa = Vector128.Create(w);
+        var wb = Vector128.Create(w2);
+        int p = 0;
+        for (; p + 16 <= output.Length; p += 16)
+        {
+            var a = Vector128.Create(rowA.Slice(p, 16));
+            var b = Vector128.Create(rowB.Slice(p, 16));
+            var aClear = (Vector128.Equals(a.AsUInt32() & low, Vector128<uint>.Zero) & upper).AsByte();
+            var bClear = (Vector128.Equals(b.AsUInt32() & low, Vector128<uint>.Zero) & upper).AsByte();
+            var va = Vector128.ConditionalSelect(aClear, b, a);
+            var vb = Vector128.ConditionalSelect(bClear, a, b);
+            var (aLow, aHigh) = Vector128.Widen(va);
+            var (bLow, bHigh) = Vector128.Widen(vb);
+            var sumLow = Vector128.ShiftRightLogical(aLow * wa + bLow * wb, 8);
+            var sumHigh = Vector128.ShiftRightLogical(aHigh * wa + bHigh * wb, 8);
+            Vector128.Narrow(sumLow, sumHigh).CopyTo(output.Slice(p, 16));
+        }
+        return p;
+    }
+
+    /// <summary>
+    /// shift32's rows 16 bytes at a time: each byte the four weighted bytes (the pixel's, the next
+    /// one's, and the same two of the row below) summed in 16-bit lanes (the sum's low 16 bits, as
+    /// the scalar (ushort)) >> 8. The rows are read 4 bytes past the output. The bytes done.
+    /// </summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveOptimization)]
+    private static int Shift32Vectors(ReadOnlySpan<byte> top, ReadOnlySpan<byte> bottom, Span<byte> output, ushort w00, ushort w01, ushort w10, ushort w11)
+    {
+        if (!Vector128.IsHardwareAccelerated)
+            return 0;
+        Vector128<ushort> v00 = Vector128.Create(w00), v01 = Vector128.Create(w01), v10 = Vector128.Create(w10), v11 = Vector128.Create(w11);
+        int k = 0;
+        for (; k + 16 <= output.Length && k + 20 <= top.Length && k + 20 <= bottom.Length; k += 16)
+        {
+            var (a0, a1) = Vector128.Widen(Vector128.Create(top.Slice(k, 16)));
+            var (b0, b1) = Vector128.Widen(Vector128.Create(top.Slice(k + 4, 16)));
+            var (c0, c1) = Vector128.Widen(Vector128.Create(bottom.Slice(k, 16)));
+            var (d0, d1) = Vector128.Widen(Vector128.Create(bottom.Slice(k + 4, 16)));
+            var low = Vector128.ShiftRightLogical(a0 * v00 + b0 * v01 + c0 * v10 + d0 * v11, 8);
+            var high = Vector128.ShiftRightLogical(a1 * v00 + b1 * v01 + c1 * v10 + d1 * v11, 8);
+            Vector128.Narrow(low, high).CopyTo(output.Slice(k, 16));
+        }
+        return k;
+    }
+
     private void Enlarge16Native(ScnContext c, ScnNativeArgs a, int scale, bool opaque)
     {
         int dst = NativeArg(a, 0), pitch = NativeArg(a, 1);
@@ -440,7 +502,7 @@ public sealed partial class ScnVm
             var rowM = ReadView(pm, bytes, ref spareM, dst, bytes);
             var output = Bytes(dst, bytes);
             rowS.CopyTo(output);
-            for (int p = 0; p < bytes; p += 4)
+            for (int p = RuleAlphaVectors(rowS, rowM, output, invert, max, min, bias, q); p < bytes; p += 4)
             {
                 short m = (short)(invert ? 255 - rowM[p + 3] : rowM[p + 3]);
                 bool belowMax = max > m, inside = belowMax && m > min;
@@ -451,6 +513,38 @@ public sealed partial class ScnVm
                 output[p] = (byte)(v | (belowMax ? 0u : (uint)s));
             }
         }
+    }
+
+    /// <summary>
+    /// RuleAlpha's pixels four at a time, in 32-bit lanes, step for step as the scalar code: m the
+    /// mask's last byte (255 - it inverted), compared signed with max and min; w = m - bias inside
+    /// (16 bits), (short)(w q) * s, >> 15 as unsigned, ORed with s at or over max; the first byte
+    /// alone written (the row is S's already). The bytes done, a multiple of 16.
+    /// </summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveOptimization)]
+    private static int RuleAlphaVectors(ReadOnlySpan<byte> rowS, ReadOnlySpan<byte> rowM, Span<byte> output, bool invert, short max, short min, ushort bias, ushort q)
+    {
+        if (!Vector128.IsHardwareAccelerated)
+            return 0;
+        var low = Vector128.Create(0xFF);
+        Vector128<int> maxV = Vector128.Create((int)max), minV = Vector128.Create((int)min), biasV = Vector128.Create((int)bias), qV = Vector128.Create((int)q);
+        int p = 0;
+        for (; p + 16 <= output.Length; p += 16)
+        {
+            var sPixels = Vector128.Create(rowS.Slice(p, 16)).AsInt32();
+            var m = Vector128.ShiftRightLogical(Vector128.Create(rowM.Slice(p, 16)).AsInt32(), 24);
+            if (invert)
+                m = low - m;
+            var belowMax = Vector128.GreaterThan(maxV, m);
+            var inside = belowMax & Vector128.GreaterThan(m, minV);
+            var w = (m - biasV) & Vector128.Create(0xFFFF) & inside;
+            var t = Vector128.ShiftRightArithmetic(Vector128.ShiftLeft(w * qV, 16), 16);
+            var s = sPixels & low;
+            var v = Vector128.ShiftRightLogical(t * s, 15);
+            var first = (v | Vector128.AndNot(s, belowMax)) & low;
+            ((sPixels & Vector128.Create(~0xFF)) | first).AsByte().CopyTo(output.Slice(p, 16));
+        }
+        return p;
     }
 
     /// <summary>The 3:2 movie enlargement of Sorcery Jokers (RegisterNativeKernels): rows of pairs on all cores.</summary>

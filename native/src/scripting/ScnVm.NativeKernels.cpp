@@ -286,7 +286,7 @@ void ScnVm::RegisterNativeKernels()
     // not enlarge run as x86 code. Saimin Seikatsu (v2.47) START 72F77 is another build of it, the
     // same bytes; Ran→Sem's (v2.47) START 9C8AA, Boku Igai no Otoko o Shiranai Kanojo's (v2.49)
     // 6BDFE, Tanetsuke Mura's (v2.48) E89B3 and Danchi Wife's (v2.47) 9887B, other padding
-    RegisterNative({"27A535558D763B2B8F0008F2476F0FA14EB45AAB", "1C0B5DBD306E520A9EB62FA41DF3484C397A4C39",
+    RegisterNative({"27A535558D763B2B8F0008F2476F0FA14EB45AAB", "1C0B5DBD306E520A9EB62FA41DF3484C397A4C39", "6B79C9AED739257AEF9BAB0178FF39FFCC84D3E2",
                     "B36E81F1360892F4CD8E7B6FE2C8AA0765B2FF23", "91176C1C026354F51ED12B93A2BB29146DD8F02D",
                     "9DFA1CCFC1A847CDC5187D8F50D2C764D14068DC", "7D3557134327F511D131356BAA8B0659C3FA3245"},
                    "enlarge16", [](ScnVm& vm, ScnContext& c, const ScnNativeArgs& a) { vm.Enlarge16Native(c, a, 257, false); });

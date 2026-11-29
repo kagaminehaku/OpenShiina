@@ -85,7 +85,10 @@ be data read as code (Libra's fan disc: `000A`).
 ## 4. Routines without C#
 
 Every x86 routine a game runs gets a C# version, found by the signature of its code
-(ScnVm.NativeKernels.cs, NativeRoutines.cs). `ScnTools routines <game folder> --like <folders>`
+(ScnVm.NativeKernels.cs, NativeRoutines.cs). The tests check it: ScnBoot prints `[no C#] routine
+<address> <signature> (<module+offset>)` when one without is first called and ends with exit code
+3, tests/sweep.ps1 ends with an error listing them, and newgame.ps1 makes each a finding.
+`ScnTools routines <game folder> --like <folders>`
 lists the routines the scripts call (`0276`), their signatures and C# versions, and matches
 those without one against the other games' by their shape (the instructions without their
 numbers):

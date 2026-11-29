@@ -233,6 +233,15 @@ public sealed partial class ScnVm
         public void Dispose() => check();
     }
 
+    /// <summary>
+    /// Told once for each embedded routine called that has no C# version (its address): every
+    /// routine a game runs gets one, and the tests make this an error.
+    /// </summary>
+    public Action<int>? RoutineWithoutNative { get; set; }
+
+    // The routines told to RoutineWithoutNative
+    private readonly HashSet<int> m_withoutNative = [];
+
     private void RegisterNativeCall()
     {
         Register(0x0276, (vm, c, i) =>
@@ -242,6 +251,8 @@ public sealed partial class ScnVm
                                          vm.StackAddress(c.Slot, c.Sp));
             vm.m_nativeTarget = target;
             var info = vm.RoutineAt(target);
+            if (info.Native == null && vm.RoutineWithoutNative != null && vm.m_withoutNative.Add(target))
+                vm.RoutineWithoutNative(target);
             // A routine with loops waits for its translation: on the interpreter its first call
             // can take longer than translating it (Sena's 75FAF: 250 ms there, a few ms translated)
             if (info.Native == null && info.Translation is { IsCompleted: false } pending && info.Code.Loops)

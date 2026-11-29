@@ -22,6 +22,8 @@ param(
 # is run again with the grid's lower right left out, then with clicks only in the middle of the
 # screen (SCNBOOT_SWEEP_CLICKS=safe, center): a place of the grid the sweep clicks can be a button
 # that opens a screen of the game's own.
+# Every x86 routine a game runs must have a C# version: when a scenario runs one without
+# ("[no C#]" in its log), the sweep ends with an error listing them, and exit code 3.
 
 $scnboot = Join-Path $PSScriptRoot 'OpenShiina.ScnBoot\bin\Release\net10.0\scnboot.exe'
 if (-not (Test-Path -LiteralPath $scnboot)) { throw "Build ScnBoot first (Release): $scnboot" }
@@ -106,3 +108,19 @@ $rows | Where-Object { $_.Result -notlike 'done*' -or ((All $_) -gt 0 -and (Show
 '  slowest frames:'
 $rows | Sort-Object { [int](($_.Slowest -split ' ')[0]) } -Descending | Select-Object -First 3 |
     ForEach-Object { "    {0}  ({1})" -f $_.Slowest, $_.Scenario }
+
+# Routines without a C# version that ran: an error
+$noNative = [ordered]@{}
+foreach ($name in $list) {
+    foreach ($line in Get-Content (Join-Path $Out "logs\$name.txt") -Encoding UTF8 -ErrorAction SilentlyContinue) {
+        if ($line -match '^\[no C#\] routine ([0-9A-F]{8}) ([0-9A-F]{40}) \(([^)]*)\)') {
+            $key = "$($Matches[3]) $($Matches[2])"
+            if (-not $noNative.Contains($key)) { $noNative[$key] = $name }
+        }
+    }
+}
+if ($noNative.Count -gt 0) {
+    "ERROR: $($noNative.Count) x86 routine(s) without a C# version ran (docs/adding-a-game.md, ""Routines without C#""):"
+    foreach ($key in $noNative.Keys) { "    $key  (first in $($noNative[$key]))" }
+    exit 3
+}

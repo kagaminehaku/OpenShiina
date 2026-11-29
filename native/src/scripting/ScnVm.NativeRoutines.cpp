@@ -106,6 +106,24 @@ void ScnVm::RegisterNativeRoutines()
     // same with the old engine's way into the routine)
     RegisterNative({"98EF46C517E4F797E130C2D3003A186ACE788B2F", "44620AFA82F065FFCECAB61D7549DFB59A7AAB00"}, "thumbnail",
                    [](ScnVm& vm, ScnContext& c, const ScnNativeArgs& a) { vm.Thumbnail(c, a, 10, 80, 60); });
+    // Imouto Smile's code with other numbers: Stellula Eques START 2E006 108 x 81 from blocks of 7 x 7;
+    // Tsui☆Teru 2CB9A 88 x 66 from blocks of 9 x 9; Megane Choukyou 70C7F 136 x 102 from blocks of
+    // 5 x 5; Toriko no Chigiri 77D0F 120 x 90 from blocks of 8 x 8 of a picture 1024 wide; both
+    // Majikan (7A8BF, 7EB0F) 160 x 90 from blocks of 8 x 8 of one 1280 wide
+    RegisterNative("D66C2F764B8D01328BEA19F4CC79C00982DE0486", "thumbnail",
+                   [](ScnVm& vm, ScnContext& c, const ScnNativeArgs& a) { vm.Thumbnail(c, a, 7, 108, 81); });
+    RegisterNative("6194AF08227EE7563AB58EB6CE826BA5701B58BA", "thumbnail",
+                   [](ScnVm& vm, ScnContext& c, const ScnNativeArgs& a) { vm.Thumbnail(c, a, 9, 88, 66); });
+    RegisterNative("5078CB31E6D32F49FD938CC42388FF33D1EBFCFF", "thumbnail",
+                   [](ScnVm& vm, ScnContext& c, const ScnNativeArgs& a) { vm.Thumbnail(c, a, 5, 136, 102); });
+    RegisterNative("AA715CB42FE7F7AA404D60F6712DEEF3C90541F4", "thumbnail",
+                   [](ScnVm& vm, ScnContext& c, const ScnNativeArgs& a) { vm.Thumbnail(c, a, 8, 120, 90, 3072); });
+    RegisterNative("0966DA7EF10A6BED14AAF22522DDD4473774775F", "thumbnail",
+                   [](ScnVm& vm, ScnContext& c, const ScnNativeArgs& a) { vm.Thumbnail(c, a, 8, 160, 90, 3840); });
+    // Baby, BE START 1BF35 and Itsuka, Dokoka de 21674 (Kateinai Choukyou's code with other numbers):
+    // 64 x 48 from blocks of 12 x 12, from 12 rows and 16 pixels into the picture
+    RegisterNative("872B9F46D054587EAFEB285FA85C83A80086485B", "thumbnail",
+                   [](ScnVm& vm, ScnContext& c, const ScnNativeArgs& a) { vm.ThumbnailAt(c, a, 12, 64, 48, vm.NativeArg(a, 0), vm.NativeArg(a, 4) + 0x70B0, 2400, 0); });
     // Shojo Mama START 6DF9F (Miko Dashi's 63DD0): 104 x 78 from blocks of 7 x 7; Bloody Rondo
     // START A224F: 244 x 183 from blocks of 3 x 3
     RegisterNative({"406D794CB83B2D60453AF6F8308F363D17998154", "E911B635E098CED69A383DEBA48A1FED4FFDA179"}, "thumbnail",
@@ -437,7 +455,8 @@ void ScnVm::RegisterNativeRoutines()
         for (int y = 0; y < rows; y++)
             vm.MoveMemory(dst + y * stride, src + y * bytes, bytes);
     };
-    RegisterNative({"F1057FFC43DC4027C0B8A90D039081D9AB4A4FF0", "87545B986579B5F66308666715D8D25592FF6D1D"}, "rows600",
+    RegisterNative({"F1057FFC43DC4027C0B8A90D039081D9AB4A4FF0", "87545B986579B5F66308666715D8D25592FF6D1D",
+                    "8514C2A5241A1CFDC4981987E33A1E03B24861AC"}, "rows600",
                    [rowsApart](ScnVm& vm, ScnContext& c, const ScnNativeArgs& a) { rowsApart(vm, c, a, 600, 2400); });
     RegisterNative("E51CCAE189F93155F5E0562C60F9A57E317E5E36", "rows480",
                    [rowsApart](ScnVm& vm, ScnContext& c, const ScnNativeArgs& a) { rowsApart(vm, c, a, 480, 1920); });
@@ -454,6 +473,26 @@ void ScnVm::RegisterNativeRoutines()
     // (Pure Love! 59BB0 the same code ending in "ret 4")
     RegisterNative({"0D838E63CAFB1E7CC81D190CFCDE10611E8598BA", "B196C3BFA5281E1934E8752151BE07DFDE20AF69"}, "block",
                    [](ScnVm& vm, ScnContext& c, const ScnNativeArgs& a) { vm.BlockCopy(c, a, 75, 300, vm.NativeArg(a, 2)); });
+    // You∽Gaku START 73740 (Kuroneko Plus's code, "ret 4"): 51 rows of 204 bytes, l[2] apart
+    RegisterNative("55594B73A6BDA2852130E5763B8C69E06EC7BC9D", "block",
+                   [](ScnVm& vm, ScnContext& c, const ScnNativeArgs& a) { vm.BlockCopy(c, a, 51, 204, vm.NativeArg(a, 2)); });
+    // Iyashinbo's code with other numbers, rows 2400 bytes apart unless said (each a thumbnail into
+    // its save picture):
+    // Stellula Eques START 2E373: 81 rows of 324 bytes
+    RegisterNative("4E7D6A0A1EDD1FD3B82FE588F4F371B81A827300", "block",
+                   [](ScnVm& vm, ScnContext& c, const ScnNativeArgs& a) { vm.BlockCopy(c, a, 81, 324, 2400); });
+    // Tsui☆Teru 2CE93: 66 rows of 264 bytes
+    RegisterNative("B6F4305863648A5E2CC2901936ED6078BF8DBA08", "block",
+                   [](ScnVm& vm, ScnContext& c, const ScnNativeArgs& a) { vm.BlockCopy(c, a, 66, 264, 2400); });
+    // Megane Choukyou 70F13 ("ret"): 102 rows of 408 bytes
+    RegisterNative("A9829E768957DE9E907D5A6B656861E447440BB8", "block",
+                   [](ScnVm& vm, ScnContext& c, const ScnNativeArgs& a) { vm.BlockCopy(c, a, 102, 408, 2400); });
+    // Draculius 2D4C3: 60 rows of 240 bytes
+    RegisterNative("6C8C43BDDF962656DC28958EB629C68B790BD120", "block",
+                   [](ScnVm& vm, ScnContext& c, const ScnNativeArgs& a) { vm.BlockCopy(c, a, 60, 240, 2400); });
+    // Toriko no Chigiri 77FA3 ("ret"): 90 rows of 360 bytes, 3072 apart
+    RegisterNative("5B0447E7704CAD39460875AE8F34A99177FBF2EF", "block",
+                   [](ScnVm& vm, ScnContext& c, const ScnNativeArgs& a) { vm.BlockCopy(c, a, 90, 360, 3072); });
     // Imouto Smile START 6D8C0: 60 rows of 240 bytes, l[2] apart
     RegisterNative("BEEA1D31822C5C23C3EACC3DBE9424F89897724B", "block",
                    [](ScnVm& vm, ScnContext& c, const ScnNativeArgs& a) { vm.BlockCopy(c, a, 60, 240, vm.NativeArg(a, 2)); });
@@ -804,7 +843,7 @@ void ScnVm::RegisterNativeRoutines()
 
     // START 7963C / 79A8A / 88BDC (Ero-On! 5EB4A; MMX): a rectangle of 32-bit pixels. l[0] dst, l[1]
     // src, l[2] / l[3] their row strides, l[4] width, l[5] height
-    RegisterNative({"6E76FCA4FA78FA7B47C9153B7BFEEA95FF609582", "6F192CD4BA3ACAB3A5F79FE84D6B6CA9A08E6C36",
+    RegisterNative({"6E76FCA4FA78FA7B47C9153B7BFEEA95FF609582", "6F192CD4BA3ACAB3A5F79FE84D6B6CA9A08E6C36", "DD1DC413DD640E00D9D3C42B9FA6555C7A663AB8",
                     "992F9776E50F5FBD5AB6733AD893836B4C13458E"},
                    "copy32", [](ScnVm& vm, ScnContext& c, const ScnNativeArgs& a) {
                        int dst = vm.NativeArg(a, 0), src = vm.NativeArg(a, 1), sd = vm.NativeArg(a, 2), ss = vm.NativeArg(a, 3);
@@ -1300,7 +1339,9 @@ void ScnVm::RegisterNativeRoutines()
     };
     RegisterNative({"5A3FAD758A876FE96A7F5B31B97E9D27CEF8C1D4", "0493BD7B4F8D747B0470A7B98BCF1DF1F15FB3DE"}, "rule wipe",
                    [ruleWipe](ScnVm& vm, ScnContext& c, const ScnNativeArgs& a) { ruleWipe(vm, c, a, 360000); });
-    RegisterNative("CA6F1073A660B138FD4FF36D3D5EDA9DB3200DCE", "rule wipe",
+    // (EDEN IV START 053B8, EDEN V, EDEN ~FINAL~ and both Mahou no Shippo na: Chain Trap's code but
+    // for its count of pixels, 230400)
+    RegisterNative({"CA6F1073A660B138FD4FF36D3D5EDA9DB3200DCE", "BBC24CD1D8B58992AE0B3CEF80633F1A5A1E1D5C"}, "rule wipe",
                    [ruleWipe](ScnVm& vm, ScnContext& c, const ScnNativeArgs& a) { ruleWipe(vm, c, a, 230400); });
     // Miko Dashi START 0086D (v2.47): l[3] = 0 when the l[2] bytes at l[0] and l[1] are the same (or
     // l[2] is 0), else 1

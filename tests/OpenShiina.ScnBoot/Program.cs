@@ -174,6 +174,14 @@ long slowestMs = 0, heapPeak = 0;
 var sweepSeen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 // (a script error the engine passes over, as its reports are off: told, the run goes on)
 vm.ScriptErrorPassed = message => Console.WriteLine($"  [script error passed] Frame {host.Frame}: {message}");
+// Every x86 routine a game runs must have a C# version: one without is told when it is first
+// called ("[no C#]", what tests/sweep.ps1 and newgame.ps1 look for), and the run ends with exit code 3
+int withoutNative = 0;
+vm.RoutineWithoutNative = target =>
+{
+    withoutNative++;
+    Console.WriteLine($"[no C#] routine {target:X8} {vm.NativeSignature(target)} ({vm.DescribeAddress(target)}) at frame {host.Frame}: it has no C# version");
+};
 if (Environment.GetEnvironmentVariable("SCNBOOT_PLAYFROM") is { } playFrom && playFrom.LastIndexOf(':') is > 0 and int colon)
 {
     var scenarios = ScenarioText.ReadScenarios(folder, scheme);
@@ -457,6 +465,11 @@ foreach (var r in vm.RoutineReport().OrderBy(r => r.Address))
         (r.Native != null ? $"C# {r.Native}" : r.Translated ? "translated" : $"interpreter{(r.NotTranslated != null ? $" ({r.NotTranslated})" : "")}"));
 Console.WriteLine($"Opcodes run ({vm.OpCounts.Count} kinds): " +
     string.Join(" ", vm.OpCounts.OrderBy(k => k.Key).Select(k => $"{k.Key:X4}x{k.Value}")));
+if (withoutNative > 0)
+{
+    Console.WriteLine($"[no C#] {withoutNative} routine(s) without a C# version ran: docs/adding-a-game.md, \"Routines without C#\"");
+    return 3;
+}
 return 0;
 
 // Stall detection: when one frame runs longer than 5 s, counts the instructions run per script

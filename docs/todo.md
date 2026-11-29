@@ -79,16 +79,16 @@ is mostly for slow phones, and should follow what their perf.log shows.
   compatibility.md, "No keys yet"), once their files are found. From Niflheim's WARC_unpack.c:
   the DecodeBin (0x2000 bytes) is read by the code near the constant 0x40000000; v2.50's Extra
   picture is unpacked at run time (follow `push 202` through GetProcAddress).
-- [ ] **Routines still without C#** (`ScnTools routines <games> --like <every game>`, 2026-11-23;
-  the xor streams found by their bytes are not among them). The same shape as a C# version, its
-  numbers to check with `routine --like` and `routinecheck`: thumbnails of Stellula Eques 2E006,
-  Tsui☆Teru 2CB9A, Toriko no Chigiri 77D0F, Majikan 1 7A8BF and 2 7EB0F,
-  Mekyou Choukyou 70C7F, Baby BE 1BF35 and ID 21674 (1 instruction from Kateinai Choukyou's);
-  blocks of Stellula Eques 2E373, Tsui☆Teru 2CE93, You∽Gaku 73740, Draculius 2D4C3; rows of
-  Toriko no Chigiri 77FA3 and Mekyou Choukyou 70F13 (Bloody Rondo's 244 x 183), Foster's HK456
-  09DB8 (HK7, STAGE, Shikaeshi: rows600); the rule wipe of EDEN IV 053B8 (EDEN V, FINAL, SPN1,
-  SPN3); copy32 of Niwaka Ane 5E03F; enlarge16 of Najimi no Oba-chan 9A243. Love Revo's scan did
-  not end.
+- [x] **Routines still without C#** (2026-11-30): every game of the library scanned (`ScnTools
+  routines`), none left without one but Love Revo's, whose scan does not end (to look at). Added,
+  each checked against its x86 code (`routinecheck` on random cases, EDEN IV's rule wipe in play
+  too): the rule wipe of EDEN IV 053B8 (EDEN V, FINAL, both Mahou no Shippo na); the thumbnails of
+  Stellula Eques 2E006, Tsui☆Teru 2CB9A, Toriko no Chigiri 77D0F, both Majikan, Megane Choukyou
+  70C7F, Baby BE 1BF35 and ID 21674; the blocks of Stellula Eques 2E373, Tsui☆Teru 2CE93, Megane
+  Choukyou 70F13, Draculius 2D4C3, Toriko no Chigiri 77FA3 and You∽Gaku 73740; Foster's rows600
+  (HK456, HK7, STAGE, Shi-Ka-E-Shi); Niwaka Ane's copy32; Najimi no Oba-chan's enlarge16. ScnBoot
+  now tells a routine without a C# version when it is first called and ends with exit code 3;
+  tests/sweep.ps1 and newgame.ps1 make it an error.
 - [ ] **Known builds**: a game's build told by the SHA-256 (and size) of its .exe, for the
   scheme and keys (Re:Rem Plus's re-release has another DecodeBin date under the same .exe name),
   `03C2`'s value, and in the library whether that build was played through; and START.SCN's

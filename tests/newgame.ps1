@@ -15,8 +15,9 @@ param(
 # datefind when files that use DecodeBin's date are not whole; ScnTools opcheck; ScnTools routines
 # (with -Like / -LikeFile: the folders of games that play, to match routines without a C# version
 # by their shape); ScnBoot from the start for $BootFrames frames; tests\sweep.ps1 (not with
-# -NoSweep), and the routines the sweep ran without a C# version. Build ScnTools and ScnBoot first
-# (Release). Nothing is written to the game folder.
+# -NoSweep), and the routines the sweep ran without a C# version. A routine without one that runs
+# (from the start or in the sweep) is a finding: the script ends with exit code 2 then, as for every
+# finding. Build ScnTools and ScnBoot first (Release). Nothing is written to the game folder.
 
 $root = Split-Path $PSScriptRoot -Parent
 $scntools = Join-Path $root 'tools\ScnTools\bin\Release\net10.0\ScnTools.exe'
@@ -115,6 +116,10 @@ if ($arc.Code -ne 3) {
     } elseif ($bootLines -match 'Still running after') {
         Note 'Runs to the end of the frames.'
     }
+    # Every x86 routine a game runs must have a C# version: one without is an error
+    foreach ($line in $bootLines | Where-Object { $_ -match '^\[no C#\] routine ' }) {
+        Finding "From the start: $($line.Substring(8).Trim()) - adding-a-game.md, ""Routines without C#""."
+    }
 
     # 6. Sweep
     if (-not $NoSweep) {
@@ -131,14 +136,14 @@ if ($arc.Code -ne 3) {
         if (($slow | Select-Object -First 1) -match '^\s{4}(\d+) ms' -and [int]$Matches[1] -gt 1000) {
             Finding 'Frames over a second: adding-a-game.md, "Slow frames".'
         }
-        # Routines the sweep ran without a C# version
-        $ran = @{}
+        # Routines the sweep ran without a C# version (sweep.ps1 ends with an error for them)
+        $ran = [ordered]@{}
         Get-ChildItem -LiteralPath (Join-Path $sweepOut 'logs') -Filter '*.txt' -ErrorAction SilentlyContinue | ForEach-Object {
             foreach ($line in Get-Content -LiteralPath $_.FullName -Encoding UTF8) {
-                if ($line -match '^\s+routine ([0-9A-F]{8}) ([0-9A-F]{40}): (interpreter|translated)') { $ran["$($Matches[1]) $($Matches[2])"] = $Matches[3] }
+                if ($line -match '^\[no C#\] routine ([0-9A-F]{8}) ([0-9A-F]{40}) \(([^)]*)\)') { $ran["$($Matches[3]) $($Matches[2])"] = $_.BaseName }
             }
         }
-        foreach ($key in $ran.Keys) { Finding "The sweep ran routine $key without a C# version ($($ran[$key])) - adding-a-game.md, ""Routines without C#""." }
+        foreach ($key in $ran.Keys) { Finding "The sweep ran routine $key without a C# version (first in $($ran[$key])) - adding-a-game.md, ""Routines without C#""." }
         if ($ran.Count -eq 0) { Note 'Every routine the sweep ran has a C# version.' }
     }
 }
