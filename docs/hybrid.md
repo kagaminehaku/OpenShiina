@@ -56,8 +56,11 @@ ms on all cores, the C# host calling the C++ core as a DLL 10.2, C++ alone 9.7; 
 | frame pacing (GameThread's rules) | the thread it runs on |
 | the GPU mode's kernels' interface | the GPU device (Vulkan, deko3d) behind it |
 
-OpenShiina Tools keeps what only it uses in C# for now (WarcPacker, S25Encoder, PngEncoder,
-MediaConverter, the translation editor), reading archives through the C++ core once it can.
+The tools move to the C++ core too (decided 2026-11-30): OpenShiina Tools (its interface stays
+C#, as the players') and ScnTools. Each tool moves when it is next needed, not all at once: what
+it uses of the C# engine (WarcPacker, S25Encoder, PngEncoder, MediaConverter, the translation
+editor's tables, ScnTools' disassembler and routine commands) is written in C++ then, and the
+tool calls it through the C API (or becomes a native program, as scnrun is).
 
 ## The C API
 
@@ -143,13 +146,14 @@ players can run either while the move is checked.
 
 - [ ] The C++ core the players' default; a release with both (the C# engine as a fallback setting).
 - [ ] Then the C# engine taken out of master (it stays on `legacy-csharp-engine`), "fix both"
-  ended; docs (engine-notes.md, adding-a-game.md, the README) on the C++ core.
+  ended; docs (engine-notes.md, adding-a-game.md, the README) on the C++ core. The tools moved
+  by then keep working; one not moved yet is moved before the C# engine goes.
 
 ## Open choices
 
 - The Windows compiler: MinGW UCRT64 (already used here, no Visual Studio on the build PC) or
   clang / MSVC in CI.
-- OpenShiina Tools: C# for good (over the core's archive API), or moved later.
+- ~~OpenShiina Tools~~: decided, the tools move too, each when it is next used (above).
 - The GPU mode on PCs: from the start or after the switch (the C++ core on the CPU was faster than
   the C# engine with it in the trial).
 
