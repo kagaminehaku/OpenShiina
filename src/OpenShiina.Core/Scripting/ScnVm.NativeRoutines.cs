@@ -712,6 +712,13 @@ public sealed partial class ScnVm
         // y l[4], rows l[9] pixels wide (the products as the x86 code's 32-bit mul)
         RegisterNative("3C9B3E8E7988F44096B2457F84A86AFF262E6292", "grid24", (vm, c, a) => vm.Grid24(c, a));
 
+        // Love Revo GRAPH.SCN 05314: a line drawn on a 24-bit picture of 800 pixels (rows 2400 bytes)
+        // as Bresenham's steps, each step a cross of five pixels set to 00 00 FF (the pixel, the ones
+        // before and after it and above and below it). Its arguments in f[900..904] of the task: the
+        // first pixel, dx, dy, the step across (bytes) and the step down; the longer of dx and dy
+        // steps every time, the other when the error passes it (unsigned, as the x86 code compares)
+        RegisterNative("1EEB84D9E6B71BC4228F261804601A0DE7CC824A", "red line", (vm, c, a) => vm.RedLine(c, a));
+
         // ID OPENING.SCN 00B80: a 400 x 300 picture of 8-bit indexes (l[0]: its 256 dword colours,
         // then the rows bottom up) to 800 x 600 BGR at l[1], each pixel 2 x 2, top down; the
         // colours' bytes times l[2] / 256 unless l[2] is 256 (the opening's fades). The x86 code
@@ -1596,6 +1603,49 @@ public sealed partial class ScnVm
             key = System.Buffers.Binary.BinaryPrimitives.ReverseEndianness(System.Numerics.BitOperations.RotateLeft(key + 1, 3));
         }
         WriteBytes(at, bytes);
+    }
+
+    /// <summary>Love Revo's red line (see its registration).</summary>
+    private void RedLine(ScnContext c, ScnNativeArgs a)
+    {
+        int at = Read32(a.F + 0xE10), step = Read32(a.F + 0xE1C), down = Read32(a.F + 0xE20);
+        uint dx = (uint)Read32(a.F + 0xE14), dy = (uint)Read32(a.F + 0xE18);
+        // the longer side's count of steps (0: the x86 loop runs 2^32 times)
+        bool across = dx > dy;
+        uint count = across ? dx : dy, other = across ? dy : dx;
+        int main = across ? step : down, side = across ? down : step;
+        if (count == 0 || count > 0x100000)
+        {
+            RunX86(c, a);
+            return;
+        }
+        // the cross of every step: its place before the step (the region the x86 code writes)
+        var places = new int[count];
+        uint error = count >> 1;
+        for (uint n = 0; n < count; n++)
+        {
+            places[n] = at;
+            at += main;
+            error += other;
+            if (error >= count)
+            {
+                error -= count;
+                at += side;
+            }
+        }
+        long low = places.Min() - 2400L, high = places.Max() + 2403L;
+        if (low < 0 || high - low > 0x10000000)
+        {
+            RunX86(c, a);
+            return;
+        }
+        using var verify = VerifyRegion(c, a, (int)low, (int)(high - low));
+        // the bytes in the x86 code's order (a step's cross may overlap the next one's)
+        ReadOnlySpan<int> offsets = [0, 1, 2, 3, 4, 5, -3, -2, -1, 0x960, 0x961, 0x962, -0x960, -0x95F, -0x95E];
+        ReadOnlySpan<byte> values = [0, 0, 0xFF, 0, 0, 0xFF, 0, 0, 0xFF, 0, 0, 0xFF, 0, 0, 0xFF];
+        foreach (int place in places)
+            for (int k = 0; k < offsets.Length; k++)
+                WriteByte(place + offsets[k], values[k]);
     }
 
     /// <summary>ADVLOVE's grid24 (see its registration).</summary>

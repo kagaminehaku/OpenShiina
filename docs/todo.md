@@ -80,9 +80,10 @@ is mostly for slow phones, and should follow what their perf.log shows.
   the DecodeBin (0x2000 bytes) is read by the code near the constant 0x40000000; v2.50's Extra
   picture is unpacked at run time (follow `push 202` through GetProcAddress).
 - [x] **Routines still without C#** (2026-11-30): every game of the library scanned (`ScnTools
-  routines`), none left without one but Love Revo's, whose scan does not end (to look at). Added,
+  routines`), none left without one. Added,
   each checked against its x86 code (`routinecheck` on random cases, EDEN IV's rule wipe in play
-  too): the rule wipe of EDEN IV 053B8 (EDEN V, FINAL, both Mahou no Shippo na); the thumbnails of
+  too): Love Revo's red line (GRAPH.SCN 05314, its scan had hung on the disassembler's
+  quadratic overlap test); the rule wipe of EDEN IV 053B8 (EDEN V, FINAL, both Mahou no Shippo na); the thumbnails of
   Stellula Eques 2E006, Tsui☆Teru 2CB9A, Toriko no Chigiri 77D0F, both Majikan, Megane Choukyou
   70C7F, Baby BE 1BF35 and ID 21674; the blocks of Stellula Eques 2E373, Tsui☆Teru 2CE93, Megane
   Choukyou 70F13, Draculius 2D4C3, Toriko no Chigiri 77FA3 and You∽Gaku 73740; Foster's rows600

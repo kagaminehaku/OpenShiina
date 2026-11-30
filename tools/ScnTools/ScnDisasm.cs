@@ -271,6 +271,9 @@ static class ScnDisasm
     {
         var ins = new SortedDictionary<int, (int len, string text, List<int> targets)>();
         var labels = new HashSet<int>(); errors = new List<string>();
+        // where the known instructions start (the overlap test looks at the bytes of a new one, not
+        // at every known instruction: that was quadratic, Love Revo's large modules never ended)
+        var starts = new bool[b.Length];
         var work = new Stack<(int at, bool spec)>(); work.Push((0, false));
         var triedSpec = new HashSet<int>();
         while (work.Count > 0)
@@ -287,8 +290,10 @@ static class ScnDisasm
                 try { d = Decode(b, p, table); }
                 catch (Exception ex) { if (!fromData) errors.Add((spec ? $"spec@{start:X}: " : "") + ex.Message); ok = false; break; }
                 // must not run into the middle of a known instruction
-                var prev = ins.Keys.Where(k => k < p + d.len && k > p).ToList();
-                if (prev.Count > 0) { ok = false; if (!spec) errors.Add($"overlap at {p:X}"); break; }
+                bool overlaps = false;
+                for (int k = p + 1; k < p + d.len && k < b.Length; k++)
+                    overlaps |= starts[k];
+                if (overlaps) { ok = false; if (!spec) errors.Add($"overlap at {p:X}"); break; }
                 path.Add((p, d));
                 if (NoFallthrough.Contains(BitConverter.ToUInt16(b, p)) || d.text.EndsWith("; always jumps")) { endsHard = true; p += d.len; break; }
                 p += d.len;
@@ -299,6 +304,7 @@ static class ScnDisasm
             foreach (var (at, d) in path)
             {
                 ins[at] = d;
+                starts[at] = true;
                 foreach (var t in d.targets) { labels.Add(t); if (t >= 0 && t < b.Length) work.Push((t, false)); else errors.Add($"target {t:X} out of range at {at:X}"); }
             }
             if (endsHard && p < b.Length && triedSpec.Add(p)) work.Push((p, true));

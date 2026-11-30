@@ -1070,7 +1070,9 @@ again with 30,000). CHAP3_ACT4_EPI3 ran out of the game's own picture arena in t
 Raillore, the later build, 550 MB; with 550 (RIO.INI `Opt_RealMemorySize_Free=550`, ScnBoot's
 SCNBOOT_INI adds a key the file lacks now) it plays through.
 **Love Revo** (planpeace, v2.42) plays: from its title, the name entry, its schedule, its shop and
-its first weeks (`0848`-`084A`); a whole year of its simulation was not played.
+its first weeks (`0848`-`084A`); a whole year of its simulation was not played. Its GRAPH.SCN
+draws a red line with an x86 routine of its own (05314, C# since 2026-11-30, checked against
+the x86 code on random cases: no run here reached it).
 
 **Chou Saiminjutsu Gakuen's web trial** (C:drive., CHOSAIMIN_TKB.exe, v2.49 in its RIO.INI, the
 full game's scheme): its opening movie (mv\OP.mpg, `MovieMode=0`) stayed black, shown only by a

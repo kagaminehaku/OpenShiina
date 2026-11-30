@@ -39,6 +39,7 @@
 #include "scripting/ParallelRows.h"
 
 #include <algorithm>
+#include <cstring>
 #include <optional>
 
 #include "scripting/ScaleDivider.h"
@@ -168,6 +169,106 @@ uint32_t ScaleWeight(uint32_t a, uint32_t b)
 {
     int d = int16_t(a) * int16_t(b) + int16_t(a >> 16) * int16_t(b >> 16);
     return uint32_t(d) >> 21;
+}
+
+/// One column's part of one kind of source row (the C# player's ScaleRow.PartBytes / PartSums): px(x,
+/// lo, hi) gives source pixel x's lanes and whether it is not opaque. Each kind kept to 16 bits a lane.
+template <typename Pixel>
+inline void ScalePart(Pixel px, size_t c, int f, int a, int b, int flags, uint32_t cFirst, uint32_t cLast, uint32_t wy, uint32_t wWhole, bool skipShared,
+                      const std::optional<std::pair<uint32_t, uint32_t>>& firstLast, const std::optional<std::pair<uint64_t, uint64_t>>& shared0,
+                      uint64_t& l, uint64_t& h, int& nonOpaque)
+{
+    constexpr uint64_t Lanes = 0x0000FFFF0000FFFFull;
+    uint64_t pl, ph;
+    if ((flags & 0x80) != 0)
+    {
+        uint32_t w = ScaleWeight(cFirst, wy);
+        if (c == 0 && shared0)
+        {
+            l += shared0->first * w;
+            h += shared0->second * w;
+        }
+        else
+        {
+            int clear = px(f, pl, ph);
+            l += pl * w;
+            h += ph * w;
+            if (!(skipShared && c > 0))
+                nonOpaque += clear;
+        }
+    }
+    if (b > a)
+    {
+        uint64_t sl = 0, sh = 0;
+        for (int x = a; x < b; x++)
+        {
+            nonOpaque += px(x, pl, ph);
+            sl += pl;
+            sh += ph;
+        }
+        l += (sl & Lanes) * wWhole;
+        h += (sh & Lanes) * wWhole;
+    }
+    if ((flags & 0x40) != 0)
+    {
+        uint32_t w = ScaleWeight(cLast, wy);
+        nonOpaque += px(b, pl, ph);
+        l += pl * w;
+        h += ph * w;
+    }
+    if (c == 0 && firstLast)
+    {
+        nonOpaque += px(b, pl, ph);
+        l += pl * ScaleWeight(firstLast->first, wy);
+        h += ph * ScaleWeight(firstLast->second, wy);
+    }
+    l &= Lanes;
+    h &= Lanes;
+}
+
+/// A destination row in one pass over its columns, from the source rows themselves (the C# player's
+/// ScaleRow.AddRowsDirect): the partial first and last rows' bytes (null: none), the whole rows' 16-bit
+/// sums and AND (null: none), in that order, then the pixels written. The same sums as the parts
+/// below; only when the destination shares no bytes with the source (the rows read as it is written).
+void ScaleRowDirect(const uint8_t* first, uint32_t wFirst, const uint16_t* sum, const uint8_t* and_, uint32_t wWhole, const uint8_t* last, uint32_t wLast,
+                    uint32_t fullCol, const std::vector<uint32_t>& colWx, const std::vector<int>& shape, bool skipShared,
+                    const std::optional<std::pair<uint32_t, uint32_t>>& firstLast, const std::optional<std::pair<uint64_t, uint64_t>>& sharedFirst,
+                    const std::optional<std::pair<uint64_t, uint64_t>>& sharedLast, uint8_t* output, size_t columns)
+{
+    auto bytesOf = [](const uint8_t* row) {
+        return [row](int x, uint64_t& lo, uint64_t& hi) {
+            uint32_t p;
+            std::memcpy(&p, row + 4 * size_t(x), 4);
+            lo = (p & 0xFF) | uint64_t(p & 0xFF0000) << 16;
+            hi = ((p >> 8) & 0xFF) | uint64_t(p >> 24) << 32;
+            return p < 0xFF000000u ? 1 : 0;
+        };
+    };
+    auto sums = [sum, and_](int x, uint64_t& lo, uint64_t& hi) {
+        size_t i = size_t(x) * 4;
+        lo = sum[i] | uint64_t(sum[i + 2]) << 32;
+        hi = sum[i + 1] | uint64_t(sum[i + 3]) << 32;
+        return and_[i + 3] == 0xFF ? 0 : 1;
+    };
+    uint32_t fullFirst = ScaleWeight(fullCol, wFirst), fullWhole = ScaleWeight(fullCol, wWhole), fullLast = ScaleWeight(fullCol, wLast);
+    std::optional<std::pair<uint64_t, uint64_t>> none;
+    for (size_t c = 0; c < columns; c++)
+    {
+        int f = shape[4 * c], a = shape[4 * c + 1], b = shape[4 * c + 2], flags = shape[4 * c + 3];
+        uint32_t cFirst = colWx[2 * c], cLast = colWx[2 * c + 1];
+        uint64_t l = 0, h = 0;
+        int nonOpaque = 0;
+        if (first)
+            ScalePart(bytesOf(first), c, f, a, b, flags, cFirst, cLast, wFirst, fullFirst, skipShared, firstLast, sharedFirst, l, h, nonOpaque);
+        if (sum)
+            ScalePart(sums, c, f, a, b, flags, cFirst, cLast, wWhole, fullWhole, false, firstLast, none, l, h, nonOpaque);
+        if (last)
+            ScalePart(bytesOf(last), c, f, a, b, flags, cFirst, cLast, wLast, fullLast, skipShared, firstLast, sharedLast, l, h, nonOpaque);
+        output[c * 4] = uint8_t(l >> 8);
+        output[c * 4 + 1] = uint8_t(h >> 8);
+        output[c * 4 + 2] = uint8_t(l >> 40);
+        output[c * 4 + 3] = nonOpaque == 0 ? uint8_t(0xFF) : uint8_t(h >> 40);
+    }
 }
 
 /// One kind of source row of a destination row (the partial first row, the sum of the whole rows,
@@ -498,6 +599,10 @@ bool ScnVm::Scale32(int dst, int dstPitch, int dl, int dt, int dr, int db, int s
         else if (!GpuCheck)
             return true;
     }
+    // (the source's rows and the destination's apart: the rows read where they are as the destination
+    // is written, ScaleRowDirect; else each row's parts made before it is written)
+    int64_t sourceEnd = int64_t(srcX) + int64_t(work.RowY[nr]) * srcPitch + bytes, targetEnd = int64_t(dstRow) + int64_t(nr) * dstPitch;
+    bool direct = srcPitch > 0 && dstPitch > 0 && (sourceEnd <= dstRow || targetEnd <= srcX);
     // Rows are independent: they run on several cores (the result does not depend on it)
     ParallelRows::For(int(nr), int64_t(nr) * int64_t(nc), [&](int from, int to) {
         auto& b = t_scale32Rows;
@@ -514,6 +619,27 @@ bool ScnVm::Scale32(int dst, int dstPitch, int dl, int dt, int dr, int db, int s
             const auto& e = rows[r];
             bool hasFirst = (e.Flags & 0x80) != 0, hasLast = (e.Flags & 0x40) != 0;
             int p = work.RowY[r];
+            if (direct)
+            {
+                // (the general loop's register copy of the shared first column: see the top)
+                bool ownLoop = e.Flags == 0xC0 && e.Count <= 1;
+                std::optional<Words> sharedFirst, sharedLast;
+                if (!ownLoop && !carried.empty())
+                    sharedFirst = carried[r].first, sharedLast = carried[r].second;
+                const uint8_t* firstBytes = hasFirst ? Bytes(srcX + p++ * srcPitch, bytes) : nullptr;
+                if (e.Count > 0)
+                {
+                    std::fill(b.Sum.begin(), b.Sum.end(), uint16_t(0));
+                    std::fill(b.And.begin(), b.And.end(), uint8_t(0xFF));
+                    for (int k = 0; k < e.Count; k++)
+                        AddRow(Bytes(srcX + p++ * srcPitch, bytes), size_t(bytes), b.Sum, b.And);
+                }
+                const uint8_t* lastBytes = hasLast ? Bytes(srcX + p * srcPitch, bytes) : nullptr;
+                ScaleRowDirect(firstBytes, e.First, e.Count > 0 ? b.Sum.data() : nullptr, b.And.data(), fullRow, lastBytes, e.Last, fullCol, work.ColWx,
+                               work.ColShape, !ownLoop, ownLoop ? std::nullopt : firstLast, sharedFirst, sharedLast,
+                               Bytes(dstRow + int(r) * dstPitch, int(nc) * 4), nc);
+                continue;
+            }
             // The whole source rows of a destination row: sums per channel (16 bits, as the MMX sums
             // wrap) and the AND of their bytes (byte 3 tells whether every one is opaque); the source
             // rows are read in place, then the destination row written

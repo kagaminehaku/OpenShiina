@@ -81,7 +81,8 @@ foreach ($clicks in 'safe', 'center') {
     $stuck = Stuck $stuck
 }
 
-$rows = foreach ($name in $list) {
+# (@(): one scenario alone is a row, not an array of one, and has no .Count)
+$rows = @(foreach ($name in $list) {
     $log = Get-Content (Join-Path $Out "logs\$name.txt") -Encoding UTF8 -ErrorAction SilentlyContinue
     $sweep = $log | Where-Object { $_ -like '`[sweep`]*' } | Select-Object -First 1
     $why = $log | Where-Object { $_ -match 'message box|^Frame \d+:|\[stall\]|Unhandled' } | Select-Object -First 1
@@ -90,7 +91,7 @@ $rows = foreach ($name in $list) {
         Scenario = $name; Result = $f[2]; Frames = $f[3]; Lines = $f[4]; Last = $f[5]; Slowest = $f[6]
         Heap = $f[7]; Error = "$why"; Seconds = $seconds[$name]; Clicks = $(if ($retried[$name]) { $retried[$name] } else { 'grid' })
     }
-}
+})
 $rows | Export-Csv (Join-Path $Out 'summary.tsv') -Delimiter "`t" -NoTypeInformation -Encoding UTF8
 
 function Shown($r) { [int](($r.Lines -split '/')[0]) }

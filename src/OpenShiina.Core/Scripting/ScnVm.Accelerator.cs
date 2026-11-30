@@ -5,7 +5,8 @@
 // which costs more than the work of a routine that only mixes a few pixels (enlarge16 and
 // subpixel32 took 2-3 ms there against 1 ms on the CPU, scale32 2 ms against 6), while a phone's
 // GPU shares the CPU's memory. So each routine chooses for itself: its first large calls
-// alternate between the two (the very first on the GPU only warms it up), timed per pixel, and
+// alternate between the two (the very first on each only warms it up: the GPU's makes the pipeline
+// and the buffers, the CPU's runs code the JIT has not optimised yet), timed per pixel, and
 // after five of each it keeps the faster (the GPU only when it is 10% faster). Both give the
 // same bytes, so the choice cannot be seen. GpuChoices tells which way each went (perf.log).
 
@@ -28,7 +29,7 @@ public sealed partial class ScnVm
     private sealed class GpuChoice
     {
         public readonly List<double> Cpu = [], Gpu = [];
-        public bool Warm, Decided, UseGpu;
+        public bool Warm, CpuWarm, Decided, UseGpu;
     }
 
     private readonly Dictionary<string, GpuChoice> m_gpuChoices = [];
@@ -50,7 +51,7 @@ public sealed partial class ScnVm
             m_gpuChoices[routine] = choice = new GpuChoice();
         if (choice.Decided)
             return new GpuTiming(choice.UseGpu, null, pixels, 0);
-        bool gpu = !choice.Warm || choice.Gpu.Count < choice.Cpu.Count;
+        bool gpu = !choice.Warm || (choice.CpuWarm && choice.Gpu.Count < choice.Cpu.Count);
         return new GpuTiming(gpu, choice, pixels, Stopwatch.GetTimestamp());
     }
 
@@ -63,6 +64,11 @@ public sealed partial class ScnVm
         if (timing.Gpu && !choice.Warm)
         {
             choice.Warm = true;     // the first run makes the pipeline and the buffers
+            return;
+        }
+        if (!timing.Gpu && !choice.CpuWarm)
+        {
+            choice.CpuWarm = true;  // the first run's code not optimised by the JIT yet
             return;
         }
         (timing.Gpu ? choice.Gpu : choice.Cpu).Add(ms * 100000 / timing.Pixels);

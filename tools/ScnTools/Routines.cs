@@ -210,7 +210,7 @@ static class Routines
     /// C# version against its x86 code on random input, for a routine no game run reaches (a
     /// sweep skips menus and saves). The spec gives each l[i], comma-separated: "b65536" a buffer
     /// of so many random bytes ("b4096:8140": of the bytes 81 and 40 only, for a routine that looks
-    /// for some), "w8192" a work buffer (random bytes, not compared: a routine's scratch space),
+    /// for some; "b65536+32768": the value its address plus 32768), "w8192" a work buffer (random bytes, not compared: a routine's scratch space),
     /// "300" a number, "3840-7680" a random number in that range, "_" 0.
     /// Every other buffer and l[] after the C# version must be byte for byte what the x86 code left.
     /// After a ';', the same for f[] (slot 0), for a routine that takes its arguments from there
@@ -245,7 +245,9 @@ static class Routines
         int cases = args.Length == 5 ? int.Parse(args[4]) : 200;
         var random = new Random(1);
         // The buffers, and l[] (14 dwords, past it what a routine may read beyond)
-        static int Size(string s) => int.Parse(s[1..].Split(':')[0]);
+        static int Size(string s) => int.Parse(s[1..].Split(':')[0].Split('+')[0]);
+        // "b65536+32768": the buffer's address plus so many bytes (a routine that also writes before its pointer)
+        static int Offset(string s) => s.Split(':')[0].Split('+') is { Length: 2 } parts ? int.Parse(parts[1]) : 0;
         static bool IsBuffer(string s) => s.StartsWith('b') || s.StartsWith('w');
         var buffers = spec.Select(s => IsBuffer(s) ? vm.Allocate(Size(s)) : 0).ToArray();
         var alphabets = spec.Select(s => s.StartsWith('b') && s.Contains(':') ? Convert.FromHexString(s.Split(':')[1]) : null).ToArray();
@@ -260,7 +262,7 @@ static class Routines
                 int value = s switch
                 {
                     "_" => 0,
-                    _ when IsBuffer(s) => buffers[i],
+                    _ when IsBuffer(s) => buffers[i] + Offset(s),
                     _ when s.IndexOf('-', 1) is > 0 and int dash => random.Next(int.Parse(s[..dash]), int.Parse(s[(dash + 1)..]) + 1),
                     _ => int.Parse(s),
                 };

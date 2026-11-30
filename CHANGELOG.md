@@ -26,11 +26,17 @@ What changed in each release of OpenShiina, the newest first. The downloads are 
   alpha in vectors (Nukitashi 2's blend32 several times faster). scale32 (the MMX builds' zoom:
   Oreimo, Sorcery Jokers, Can Fes!, Entremets) adds each destination row in one pass over its
   columns, from the source rows themselves: Sorcery Jokers' whole-screen zoom 37 ms instead of 51
-  on one core, about 11 instead of 18 on all.
-- **Every routine of the library's 167 games has a native version** (but Love Revo's, not scanned
-  yet): 25 more (EDEN IV, V and FINAL's and Mahou no Shippo's rule wipe, thumbnails, blocks and
-  rows of about ten games, Niwaka Ane's copy32, Najimi no Oba-chan's enlarge16). ScnBoot, sweep.ps1
-  and newgame.ps1 stop and say so when a game runs a routine without one.
+  on one core, about 11 instead of 18 on all. The GPU mode's choice of the faster way leaves out
+  the CPU's first run too (its code not optimised by the JIT yet), and the compositor's alpha
+  pixels no longer time vectors against plain code at the first picture on CoreCLR.
+- ScnTools: `routines` no longer hangs on large modules (Love Revo's: the disassembler's overlap
+  test was quadratic); `routinecheck` takes "b65536+32768" (a pointer into a buffer).
+  `sweep.ps1 -Only` with one scenario counts it.
+- **Every routine of the library's 167 games has a native version**: 26 more (Love Revo's red
+  line, a cross of five pixels a step along a Bresenham line; EDEN IV, V and FINAL's and Mahou
+  no Shippo's rule wipe, thumbnails, blocks and rows of about ten games, Niwaka Ane's copy32,
+  Najimi no Oba-chan's enlarge16). ScnBoot, sweep.ps1 and newgame.ps1 stop and say so when a
+  game runs a routine without one.
 
 ## 0.8.8 (2026-11-28)
 

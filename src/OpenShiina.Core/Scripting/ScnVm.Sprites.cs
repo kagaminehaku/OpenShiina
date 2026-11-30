@@ -559,9 +559,10 @@ public sealed partial class ScnVm
     public static string AlphaVectors => AlphaKernel.Measured ? AlphaKernel.Report : "";
 
     /// <summary>
-    /// Whether <see cref="DrawAlphaPixels"/> goes four pixels at a time: both ways timed once, at
-    /// the first picture with such pixels, on a test row (they give the same bytes), as vectors
-    /// may cost more than they save where the runtime does not make them the processor's own.
+    /// Whether <see cref="DrawAlphaPixels"/> goes four pixels at a time. CoreCLR's JIT makes
+    /// Vector128 the processor's own instructions, so it does wherever they are; on Mono (the
+    /// Android build with OpenShiinaMono) both ways are timed once, at the first picture with such
+    /// pixels, on a test row (they give the same bytes), as vectors there may cost more than they save.
     /// </summary>
     private static class AlphaKernel
     {
@@ -572,10 +573,16 @@ public sealed partial class ScnVm
         private static bool Faster()
         {
             bool faster = false;
-            if (Vector128.IsHardwareAccelerated)
-                faster = AlphaVectorsFaster(out Report);
-            else
+            if (!Vector128.IsHardwareAccelerated)
                 Report = "compositor alpha pixels: no vectors in this runtime";
+            // (Mono's own types: Mono.Runtime in the old runtime, Mono.RuntimeStructs in .NET's Mono)
+            else if (Type.GetType("Mono.Runtime") == null && Type.GetType("Mono.RuntimeStructs") == null)
+            {
+                faster = true;
+                Report = "compositor alpha pixels: vectors (CoreCLR)";
+            }
+            else
+                faster = AlphaVectorsFaster(out Report);
             Measured = true;
             return faster;
         }
