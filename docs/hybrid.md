@@ -1,0 +1,163 @@
+# One engine: the C++ core under every player
+
+The plan of moving OpenShiina's engine to C++ for every player: the Avalonia players (Windows,
+Linux, Android) keep their interface in C#, and everything under it (the scripts' interpreter, its
+routines, the archives and formats, sound, text) is the C++ core the Switch player already runs
+on (`native/src`). A fix or a speed-up is then made once, for every player.
+
+The C# engine as it was when the move began is kept on the branch `legacy-csharp-engine`
+(2026-11-30), as WPF is on `legacy-wpf`.
+
+## Where things stand
+
+Both engines are kept the same by hand ("fix both"); they are about the same size:
+
+| Part | C# (src/OpenShiina.Core) | C++ (native/src) |
+|---|---|---|
+| Scripting (ScnVm, routines) | 60 files, 24,600 lines | 65 files, 24,700 lines |
+| Formats | 27 files, 11,800 | 30 files, 11,200 |
+| Archives | 6 files, 2,900 | 10 files, 2,600 |
+| Game (setup, data, threads, settings) | 14 files, 3,100 | 6 files, 1,000 |
+| Audio | 3 files, 350 | 11 files, 1,200 (decoders, resampler) |
+| IO, platform, text | 2,100 | 6,700 (Unicode and code page tables) |
+
+What only the C# engine has:
+
+- **The x86 interpreter and translator** (X86Cpu, X86Cpu.Sse, X86Jit: 1,800 lines). The C++ core
+  only decodes routines to find them by signature; a routine without a native version cannot run
+  there, and nothing can check a native version against its x86 code (VERIFY_NATIVE).
+- **Tools' features**: Warp (Play from here, 290 lines), Lines (160), and the diagnostics: Trace,
+  Diagnostics (the crash report), HeapReport.
+- **SchemeDetector** (the scheme of a game GameMap does not know, by trying them).
+- **Vectors on x86**: PixelRows, and the vector versions of blend32, shift32, rulealpha, mask
+  byte 0, enlarge32, subpixel32, blur32 and the sprites' mixing. The C++ core has NEON only (Paint,
+  Sprites, scale32's SSE2 build), and plain loops elsewhere.
+- **The GPU mode on PCs and phones** (OpenShiina.Gpu, Vulkan) and its timed choice per routine
+  (ChooseGpu); the C++ core has the interface (ScnAccelerator.h) with deko3d behind it, and sends
+  every large call to the GPU.
+
+What only the C++ core has: its own MP3 / Vorbis decoders and resampler, MovieAhead, the code page
+and Unicode tables (C# takes them from .NET).
+
+Measured on 2026-11-29 (Raillore's title, CPU time a frame, no drawing to a window): C# alone 19.0
+ms on all cores, the C# host calling the C++ core as a DLL 10.2, C++ alone 9.7; on one core 13.0
+/ 10.6 / 10.2. Calls across the boundary cost nothing measurable. The trial DLL hung when unloaded.
+
+## The boundary
+
+| In the C++ core | In the players |
+|---|---|
+| ScnVm, its opcodes and routines, x86 interpreter | window, presentation, scaling (FSR, Anime4K) |
+| archives, schemes, formats (S25, MI4, PNG, movies) | input devices (they send window messages) |
+| sound decoding and mixing | sound output (they pull the mixed samples) |
+| text drawing in pictures (with the player's fonts) | font files and rasterizer (GDI / Skia, FreeType) |
+| GameSetup, GameData, file cache, read ahead | game library, settings screens, updater |
+| translation tables (reading, applying) | shared translations' downloads (SharedTranslations) |
+| frame pacing (GameThread's rules) | the thread it runs on |
+| the GPU mode's kernels' interface | the GPU device (Vulkan, deko3d) behind it |
+
+OpenShiina Tools keeps what only it uses in C# for now (WarcPacker, S25Encoder, PngEncoder,
+MediaConverter, the translation editor), reading archives through the C++ core once it can.
+
+## The C API
+
+One header (`native/include/openshiina.h`), C linkage, versioned:
+
+- `os_create(version, callbacks, data folder, game folder)` returns a handle or an error text. The
+  callbacks are a struct the player fills, as IScnHost has them: read a file (loose files of the
+  game folder), saves (read, write, delete, the folder), the clock, the window title, full screen,
+  a message box, log lines; fonts (a glyph's bitmap for a face, size and character); sound (open,
+  write, close a stream, or the player pulls, below).
+- `os_frame(handle)`: one frame (RunFrame), its result (running, ended, error with its report).
+- `os_message(handle, message, wParam, lParam)`: window messages in (keys, mouse, wheel, focus,
+  close), as the scripts read them.
+- `os_picture(handle, &width, &height, &stride, &area)`: the window's picture where it is and the
+  area changed since the last call (TakeChangedArea); valid until the next frame.
+- `os_mix(handle, samples, count)`: the mixer's next samples, from the player's sound thread.
+- `os_set(handle, setting, value)`: file cache size, threads, translation, frame pacing, GPU.
+- `os_report(handle, what)`: perf.log's lines, the routines' times, the crash report.
+- `os_destroy(handle)`: stops the core's threads (ParallelRows' pool) before the library can be
+  unloaded: the trial's hang.
+
+The C# side: a project `OpenShiina.Native` with the P/Invoke declarations (LibraryImport, a
+SafeHandle), and an `IEngine` with two implementations, the C# ScnVm and the native one, so the
+players can run either while the move is checked.
+
+## Steps
+
+### 0. Ground rules (now)
+
+- [x] The C# engine kept on `legacy-csharp-engine`.
+- [ ] From the start of step 1: engine work in C++ first; the C# engine gets only what the
+  releases need until step 6, then nothing.
+
+### 1. The library and its API
+
+- [ ] `native/include/openshiina.h` and its implementation over the core (the callbacks behind
+  the core's host interface).
+- [ ] A shared library target in native/CMakeLists.txt: win-x64 (MinGW UCRT64, as scnrun and the
+  C++ prototype were built; or clang), linux-x64 (gcc). Windows needs the flags the prototype
+  needed (`-include cstdint -include cstring`, `-municode`, `-ldbghelp`).
+- [ ] ParallelRows' pool started and stopped by the handle, not by static constructors.
+- [ ] `OpenShiina.Native` (C#): the declarations, the SafeHandle, the callbacks kept alive.
+- [ ] A test: ScnBoot's start of a game through the library, the pictures compared with the C#
+  engine's.
+
+### 2. What the C++ core lacks
+
+- [ ] The x86 interpreter (X86Cpu, X86Cpu.Sse: about 1,100 lines), for VERIFY_NATIVE,
+  routinecheck and routines no game seen yet has (ScnBoot stops on them; the players should
+  still run them). X86Jit stays out: no routine of the library needs it.
+- [ ] SchemeDetector.
+- [ ] Warp, Lines, Trace, Diagnostics, HeapReport.
+- [ ] x86 SIMD: SSE2 at least (every x86-64 has it), AVX2 where it pays, beside the NEON code, or
+  one layer for both (the kernels are few: Paint's rows, the sprites' mixing, blend32, shift32,
+  rulealpha, mask byte 0, enlarge32, subpixel32, blur32, scale32, PixelRows).
+- [ ] The timed GPU choice (ChooseGpu) in C++; on the Switch MMX scale32 measured 4 times slower
+  on its GPU than its CPU.
+
+### 3. The C++ core's own checks
+
+- [ ] scnrun with ScnBoot's switches: SWEEP, PLAYFROM, PRESS / MOUSE, PROFILE, VERIFY_NATIVE,
+  pictures every n frames; `tests/sweep.ps1` able to run it.
+- [ ] routinecheck and routinebench on the C++ versions (ScnTools' specs).
+- [ ] A comparison: every game of the library, the same frames from both engines, byte for byte.
+
+### 4. The players on the C++ core
+
+- [ ] GameSession and GameThread over IEngine; a setting (and an environment variable for tests)
+  to choose the engine.
+- [ ] Fonts: the players' rasterizer behind the font callback, the text's pixels the same as now.
+- [ ] Sound: the Avalonia players' output pulling `os_mix`.
+- [ ] Movies, the GPU mode (Vulkan behind the core's accelerator interface; the CPU first).
+- [ ] Translations: the tables read by the core, downloads and choices left to the app.
+- [ ] perf.log, crash.log, stall.log from `os_report`.
+
+### 5. The whole library on it
+
+- [ ] Every game swept on the C++ core (the release list of compatibility.md), pictures compared
+  with the C# engine's; each difference found and fixed in C++.
+- [ ] Android: the library built with the NDK (arm64, x64), loaded by the CoreCLR build.
+
+### 6. The switch over
+
+- [ ] The C++ core the players' default; a release with both (the C# engine as a fallback setting).
+- [ ] Then the C# engine taken out of master (it stays on `legacy-csharp-engine`), "fix both"
+  ended; docs (engine-notes.md, adding-a-game.md, the README) on the C++ core.
+
+## Open choices
+
+- The Windows compiler: MinGW UCRT64 (already used here, no Visual Studio on the build PC) or
+  clang / MSVC in CI.
+- OpenShiina Tools: C# for good (over the core's archive API), or moved later.
+- The GPU mode on PCs: from the start or after the switch (the C++ core on the CPU was faster than
+  the C# engine with it in the trial).
+
+## Risks
+
+- Text and fonts: the C# engine draws with GDI on Windows (Core/Platform/GdiFonts); the core must
+  give the same pixels with the players' fonts, or the comparison of step 5 shows text differing.
+- Threads: the core's pool and the players' threads (the sound thread pulling, the UI thread taking
+  pictures) need clear ownership; the trial's unload hang is one case.
+- Android: a native library per ABI in the APK, and its size.
+- Two engines during steps 1-5: the C# one must not take new engine work, or the move never ends.

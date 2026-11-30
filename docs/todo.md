@@ -50,35 +50,8 @@ is mostly for slow phones, and should follow what their perf.log shows.
 
 ## One engine: the C++ core under every player
 
-The C# engine (src/OpenShiina.Core) and its C++ copy (native/src) are kept the same by hand, and
-have drifted (vectors on one side, Warp and Lines on the other). The aim: the Switch's C++ core
-under the Avalonia players too, so a fix or a speed-up made once is in every player. A trial on
-2026-11-29 (the C# host calling the core as a DLL, Raillore's title): calls across cost nothing,
-10.2 ms a frame on all cores against C#'s 19.0; the DLL hung when unloaded (ParallelRows' threads
-joined under the loader lock). Steps, in order:
-
-- [ ] **The boundary**: the engine (ScnVm and its routines, archives and formats, sound decoding
-  and mixing, GameSetup / GameData, translation tables, frame pacing) in C++; each player keeps
-  its window, drawing, input, sound output, fonts, library, settings, translation downloads and
-  updater (the Switch: main_switch.cpp; Windows, Linux, Android: Avalonia).
-- [ ] **A C API** for it (a versioned handle): made with a table of callbacks as IScnHost has them
-  (files, saves, clock, title, message boxes, log); a frame run; window messages in; the picture
-  and its changed area out, in place; the mixer's samples pulled by the player; fonts given by the
-  player (GDI / Skia, FreeType); the GPU accelerator optional (the CPU at first on PCs); an
-  explicit shutdown (the unload hang).
-- [ ] **Builds**: a shared library target in native/CMakeLists.txt for win-x64 (MinGW UCRT64 built
-  scnrun before; no Visual Studio on the build PC), linux-x64 and android-arm64/x64 (NDK); in
-  release.yml, packed under runtimes/<rid>/native for the players.
-- [ ] **What the C++ core lacks**: x86 SIMD (SSE/AVX2 beside its NEON, or one SIMD layer for
-  both); C#'s vectors (above); Warp and Lines (OpenShiina Tools uses them). X86Jit is not needed:
-  every routine of the library has a native version and ScnBoot stops on one without.
-- [ ] **Its own checks**: scnrun given ScnBoot's sweep, PLAYFROM, VERIFY_NATIVE and profile;
-  routinecheck / routinebench for the C++ versions; the library's pictures from both engines
-  compared byte for byte.
-- [ ] **The move**: the Avalonia players with both engines, chosen by a setting; every game swept
-  with the C++ one and its pictures compared; then the C++ one by default and engine work in C++
-  only (no more "fix both"); then the C# engine frozen, as WPF was. OpenShiina Tools keeps the C#
-  archives and translations until it moves too.
+The plan, its steps and what each part of the C# engine still lacks in C++: [hybrid.md](hybrid.md)
+(the C# engine kept on the branch `legacy-csharp-engine`).
 
 ## Translations
 
