@@ -38,6 +38,47 @@ is mostly for slow phones, and should follow what their perf.log shows.
   computed only where a later instruction reads them.
 - [ ] **Older phones (the S7)**: Re:Rem Plus's zoom, a scene change and a movie with perf.log on;
   ParallelRows' piece size and MaxParts were measured on a PC only. FSR and Anime4K there too.
+- [ ] **Routines still in plain loops** (the survey of 2026-11-30: 165 games, each one's longest
+  scenario swept 2,400 frames on one core): in C#, blank s25 (8.3 s, 11,909 calls, Raillore 3.8
+  s), scale16 (2.3 s, 16.6 ms a call, Ero-On! only: threads, no vectors), the rule wipe (1.4 s,
+  7.7 ms a call, 45 games) and sepia (0.3 s); the rest under 0.25 s each. In C++ (the Switch's
+  core) the vectors of the C# versions are not there: blend32, shift32, rulealpha, mask byte 0,
+  enlarge32, subpixel32, blur32 and scale32 are plain loops (NEON only in Paint, Sprites and the
+  SSE2 build of scale32), and no x86 SIMD at all. The Switch sends every large MMX scale32 to the
+  GPU, measured 4 times slower there than its CPU (gpu-check: 40.45 against 9.20 ms a 100,000
+  pixels): keep it on the CPU, or give the C++ core C#'s timed choice (ChooseGpu).
+
+## One engine: the C++ core under every player
+
+The C# engine (src/OpenShiina.Core) and its C++ copy (native/src) are kept the same by hand, and
+have drifted (vectors on one side, Warp and Lines on the other). The aim: the Switch's C++ core
+under the Avalonia players too, so a fix or a speed-up made once is in every player. A trial on
+2026-11-29 (the C# host calling the core as a DLL, Raillore's title): calls across cost nothing,
+10.2 ms a frame on all cores against C#'s 19.0; the DLL hung when unloaded (ParallelRows' threads
+joined under the loader lock). Steps, in order:
+
+- [ ] **The boundary**: the engine (ScnVm and its routines, archives and formats, sound decoding
+  and mixing, GameSetup / GameData, translation tables, frame pacing) in C++; each player keeps
+  its window, drawing, input, sound output, fonts, library, settings, translation downloads and
+  updater (the Switch: main_switch.cpp; Windows, Linux, Android: Avalonia).
+- [ ] **A C API** for it (a versioned handle): made with a table of callbacks as IScnHost has them
+  (files, saves, clock, title, message boxes, log); a frame run; window messages in; the picture
+  and its changed area out, in place; the mixer's samples pulled by the player; fonts given by the
+  player (GDI / Skia, FreeType); the GPU accelerator optional (the CPU at first on PCs); an
+  explicit shutdown (the unload hang).
+- [ ] **Builds**: a shared library target in native/CMakeLists.txt for win-x64 (MinGW UCRT64 built
+  scnrun before; no Visual Studio on the build PC), linux-x64 and android-arm64/x64 (NDK); in
+  release.yml, packed under runtimes/<rid>/native for the players.
+- [ ] **What the C++ core lacks**: x86 SIMD (SSE/AVX2 beside its NEON, or one SIMD layer for
+  both); C#'s vectors (above); Warp and Lines (OpenShiina Tools uses them). X86Jit is not needed:
+  every routine of the library has a native version and ScnBoot stops on one without.
+- [ ] **Its own checks**: scnrun given ScnBoot's sweep, PLAYFROM, VERIFY_NATIVE and profile;
+  routinecheck / routinebench for the C++ versions; the library's pictures from both engines
+  compared byte for byte.
+- [ ] **The move**: the Avalonia players with both engines, chosen by a setting; every game swept
+  with the C++ one and its pictures compared; then the C++ one by default and engine work in C++
+  only (no more "fix both"); then the C# engine frozen, as WPF was. OpenShiina Tools keeps the C#
+  archives and translations until it moves too.
 
 ## Translations
 
