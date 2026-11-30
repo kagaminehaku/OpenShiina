@@ -550,6 +550,7 @@ dotnet run --project tools/ScnTools -c Release -- extract <game folder> <pattern
 dotnet run --project tools/ScnTools -c Release -- routines <game folder> [--like <game folder>...]
 dotnet run --project tools/ScnTools -c Release -- routine <game folder> <module> <offset> [--like <game folder> <module> <offset>]
 dotnet run --project tools/ScnTools -c Release -- routinecheck <game folder> <module> <offset> <l[] spec> [cases]
+dotnet run --project tools/ScnTools -c Release -- routinebench <game folder> <module> <offset> <l[] spec> [runs]
 ```
 
 The steps of trying a new game with them, and `tests/newgame.ps1` that runs them all:
@@ -559,7 +560,8 @@ scheme and says which use DecodeBin's date; `datefind` works that date out (sect
 signatures and C# versions, and matches those without one against other games' by their shape
 (the instructions without their numbers); `routine --like` shows where two differ;
 `routinecheck` runs a routine's C# version and its x86 code (ScnVm.RunRoutine) on random input
-and compares every byte, for routines no run reaches.
+and compares every byte, for routines no run reaches; `routinebench` times a routine's C# version
+(the same spec, its ranges drawn once; OPENSHIINA_THREADS=1 for one core), for trying a change in seconds.
 
 `opcheck` (ScnTools/OpCheck.cs) reads every SCN of a game's archives, disassembles it with the
 player's own opcode table for the game's engine version, and lists the opcodes ScnVm has no

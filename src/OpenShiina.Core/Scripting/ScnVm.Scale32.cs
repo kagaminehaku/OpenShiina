@@ -293,6 +293,9 @@ public sealed partial class ScnVm
             }
             timing = GpuFailed("scale32");
         }
+        // (the source's rows and the destination's apart: the rows read where they are as the
+        // destination is written, AddRowsDirect; else each row's sums made before it is written)
+        bool direct = srcPitch > 0 && dstPitch > 0 && Apart(srcX, (long)rowY[nr] * srcPitch + bytes, dstRow, (long)nr * dstPitch);
         void RunRows(int from, int to)
         {
             // The thread's buffers, kept from call to call while the sizes stay (a zoomed scene
@@ -306,14 +309,31 @@ public sealed partial class ScnVm
             var first = buffers.First;
             var whole = buffers.Whole;
             var last = buffers.Last;
-            var accLo = buffers.AccLo;
-            var accHi = buffers.AccHi;
-            var clear = buffers.Clear;
             for (int r = from; r < to; r++)
             {
                 var e = rows[r];
                 bool hasFirst = (e.Flags & 0x80) != 0, hasLast = (e.Flags & 0x40) != 0;
                 int p = rowY[r];
+                // (the general loop's register copy of the shared first column: see the top)
+                bool ownLoop = e.Flags == 0xC0 && e.Count <= 1;
+                (ScaleWords First, ScaleWords Last)? shared = ownLoop || carried == null ? null : carried[r];
+                if (direct)
+                {
+                    // the rows read where they are as the destination row is written (apart)
+                    var firstBytes = hasFirst ? Bytes(srcX + p++ * srcPitch, bytes) : default;
+                    if (e.Count > 0)
+                    {
+                        Array.Clear(sum);
+                        Array.Fill(and, (byte)0xFF);
+                        for (int k = 0; k < e.Count; k++)
+                            AddRow(Bytes(srcX + p++ * srcPitch, bytes), sum, and);
+                    }
+                    var lastBytes = hasLast ? Bytes(srcX + p * srcPitch, bytes) : default;
+                    ScaleRow.AddRowsDirect(firstBytes, e.First, e.Count > 0 ? sum : null, and, fullRow, lastBytes, e.Last, fullCol, colWx, colShape,
+                                           skipShared: !ownLoop, ownLoop ? null : firstLast, shared?.First, shared?.Last,
+                                           Bytes(dstRow + r * dstPitch, nc * 4), nc);
+                    continue;
+                }
                 // the source rows are read in place, then the destination row written
                 if (hasFirst)
                     first.Set(Bytes(srcX + p++ * srcPitch, bytes));
@@ -327,29 +347,9 @@ public sealed partial class ScnVm
                 }
                 if (hasLast)
                     last.Set(Bytes(srcX + p * srcPitch, bytes));
-
-                // the general loop's register copy of the shared first column (see the top)
-                bool ownLoop = e.Flags == 0xC0 && e.Count <= 1;
-                var extra = ownLoop ? null : firstLast;
-                Array.Clear(accLo);
-                Array.Clear(accHi);
-                Array.Clear(clear);
-                (ScaleWords First, ScaleWords Last)? shared = ownLoop || carried == null ? null : carried[r];
-                if (hasFirst)
-                    first.AddTo(e.First, fullCol, colWx, colShape, accLo, accHi, clear, skipShared: !ownLoop, extra, shared?.First);
-                if (e.Count > 0)
-                    whole.AddTo(fullRow, fullCol, colWx, colShape, accLo, accHi, clear, skipShared: false, extra, null);
-                if (hasLast)
-                    last.AddTo(e.Last, fullCol, colWx, colShape, accLo, accHi, clear, skipShared: !ownLoop, extra, shared?.Last);
-                var output = Bytes(dstRow + r * dstPitch, nc * 4);
-                for (int c = 0; c < nc; c++)
-                {
-                    ulong lo = accLo[c], hi = accHi[c];
-                    output[c * 4] = (byte)(lo >> 8);
-                    output[c * 4 + 1] = (byte)(hi >> 8);
-                    output[c * 4 + 2] = (byte)(lo >> 40);
-                    output[c * 4 + 3] = clear[c] == 0 ? (byte)0xFF : (byte)(hi >> 40);
-                }
+                ScaleRow.AddRows(hasFirst ? first : null, e.First, e.Count > 0 ? whole : null, fullRow, hasLast ? last : null, e.Last, fullCol,
+                                 colWx, colShape, skipShared: !ownLoop, ownLoop ? null : firstLast, shared?.First, shared?.Last,
+                                 Bytes(dstRow + r * dstPitch, nc * 4), nc);
             }
         }
         // Rows are independent: they run on several cores (the result does not depend on it)
@@ -474,8 +474,6 @@ public sealed partial class ScnVm
         public readonly byte[] And = new byte[bytes];
         public readonly ushort[] Sum = new ushort[bytes];
         public readonly ScaleRow First = new(width), Whole = new(width), Last = new(width);
-        public readonly ulong[] AccLo = new ulong[columns], AccHi = new ulong[columns];
-        public readonly int[] Clear = new int[columns];
 
         public bool Fits(int b, int w, int c) => b == bytes && w == width && c == columns;
     }
@@ -523,64 +521,234 @@ public sealed partial class ScnVm
         }
 
         /// <summary>
-        /// Every destination column's parts of this row, each times its weight with the row
-        /// weight wy, into accLo / accHi (mod 65536 a lane); counts the pixels that are not
-        /// opaque. With skipShared the shared first column of every column but the first is left
-        /// out of the count (the general loop's register copy). With firstLast the first column
-        /// also gets its last source pixel with those weights (Can Fes!'s build, without 0x40).
-        /// With shared0 the first column's shared first pixel is those words instead, left out
-        /// of the count (Entremets' build: a register as an earlier row left it).
+        /// A destination row in one pass over its columns: what AddTo adds for the partial first
+        /// source row (wFirst), the whole ones (wWhole) and the partial last one (wLast), the kinds
+        /// the row has (null: not), in that order and each kept to 16 bits a lane, then the pixels
+        /// written (AddTo three times and the output loop gave the same bytes, going over the
+        /// columns four times). skipShared, firstLast and the shared words as AddTo takes them
+        /// (the whole rows with skipShared false and no shared words).
         /// </summary>
-        public void AddTo(uint wy, uint fullCol, uint[] colWx, int[] shape, ulong[] accLo, ulong[] accHi, int[] clear, bool skipShared,
-                          (uint Lo, uint Hi)? firstLast, ScaleWords? shared0)
+        public static void AddRows(ScaleRow? first, uint wFirst, ScaleRow? whole, uint wWhole, ScaleRow? last, uint wLast, uint fullCol,
+                                   uint[] colWx, int[] shape, bool skipShared, (uint Lo, uint Hi)? firstLast,
+                                   ScaleWords? sharedFirst, ScaleWords? sharedLast, Span<byte> output, int columns)
+        {
+            uint fullFirst = ScaleWeight(fullCol, wFirst), fullWhole = ScaleWeight(fullCol, wWhole), fullLast = ScaleWeight(fullCol, wLast);
+            for (int c = 0; c < columns; c++)
+            {
+                int f = shape[4 * c], a = shape[4 * c + 1], b = shape[4 * c + 2], flags = shape[4 * c + 3];
+                uint cFirst = colWx[2 * c], cLast = colWx[2 * c + 1];
+                ulong l = 0, h = 0;
+                int nonOpaque = 0;
+                if (first != null)
+                    first.Part(c, f, a, b, flags, cFirst, cLast, wFirst, fullFirst, skipShared, firstLast, sharedFirst, ref l, ref h, ref nonOpaque);
+                if (whole != null)
+                    whole.Part(c, f, a, b, flags, cFirst, cLast, wWhole, fullWhole, false, firstLast, null, ref l, ref h, ref nonOpaque);
+                if (last != null)
+                    last.Part(c, f, a, b, flags, cFirst, cLast, wLast, fullLast, skipShared, firstLast, sharedLast, ref l, ref h, ref nonOpaque);
+                output[c * 4] = (byte)(l >> 8);
+                output[c * 4 + 1] = (byte)(h >> 8);
+                output[c * 4 + 2] = (byte)(l >> 40);
+                output[c * 4 + 3] = nonOpaque == 0 ? (byte)0xFF : (byte)(h >> 40);
+            }
+        }
+
+        /// <summary>
+        /// AddRows from the rows themselves, no prefix sums: the partial rows' bytes (empty: not),
+        /// the whole rows' 16-bit sums and AND (null: none). A column takes a few source pixels at
+        /// the scales the scripts use, so adding them is cheaper than making the sums of a whole
+        /// row and taking differences; the sums are the same (each kept to 16 bits a lane). Only
+        /// when the destination shares no bytes with the source (the rows read as it is written).
+        /// </summary>
+        public static void AddRowsDirect(ReadOnlySpan<byte> first, uint wFirst, ushort[]? sum, byte[]? and, uint wWhole, ReadOnlySpan<byte> last, uint wLast,
+                                         uint fullCol, uint[] colWx, int[] shape, bool skipShared, (uint Lo, uint Hi)? firstLast,
+                                         ScaleWords? sharedFirst, ScaleWords? sharedLast, Span<byte> output, int columns)
+        {
+            uint fullFirst = ScaleWeight(fullCol, wFirst), fullWhole = ScaleWeight(fullCol, wWhole), fullLast = ScaleWeight(fullCol, wLast);
+            for (int c = 0; c < columns; c++)
+            {
+                int f = shape[4 * c], a = shape[4 * c + 1], b = shape[4 * c + 2], flags = shape[4 * c + 3];
+                uint cFirst = colWx[2 * c], cLast = colWx[2 * c + 1];
+                ulong l = 0, h = 0;
+                int nonOpaque = 0;
+                if (!first.IsEmpty)
+                    PartBytes(first, c, f, a, b, flags, cFirst, cLast, wFirst, fullFirst, skipShared, firstLast, sharedFirst, ref l, ref h, ref nonOpaque);
+                if (sum != null)
+                    PartSums(sum, and!, c, a, b, flags, cFirst, cLast, wWhole, fullWhole, firstLast, ref l, ref h, ref nonOpaque);
+                if (!last.IsEmpty)
+                    PartBytes(last, c, f, a, b, flags, cFirst, cLast, wLast, fullLast, skipShared, firstLast, sharedLast, ref l, ref h, ref nonOpaque);
+                output[c * 4] = (byte)(l >> 8);
+                output[c * 4 + 1] = (byte)(h >> 8);
+                output[c * 4 + 2] = (byte)(l >> 40);
+                output[c * 4 + 3] = nonOpaque == 0 ? (byte)0xFF : (byte)(h >> 40);
+            }
+        }
+
+        /// <summary>
+        /// Part from a source row's bytes: pixel x's channels 0 and 2, 1 and 3 as lanes, each pixel
+        /// read as one dword without a bounds check (x is below the width the prefix sums had, the
+        /// row's bytes / 4).
+        /// </summary>
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+        private static void PartBytes(ReadOnlySpan<byte> row, int c, int f, int a, int b, int flags, uint cFirst, uint cLast, uint wy, uint wWhole,
+                                      bool skipShared, (uint Lo, uint Hi)? firstLast, ScaleWords? shared0, ref ulong l, ref ulong h, ref int nonOpaque)
+        {
+            ref byte at = ref System.Runtime.InteropServices.MemoryMarshal.GetReference(row);
+            if ((flags & 0x80) != 0)
+            {
+                uint w = ScaleWeight(cFirst, wy);
+                if (c == 0 && shared0 is { } s)
+                {
+                    l += s.Lo * w;
+                    h += s.Hi * w;
+                }
+                else
+                {
+                    uint px = Pixel(ref at, f);
+                    l += Low(px) * w;
+                    h += High(px) * w;
+                    if (!(skipShared && c > 0) && px < 0xFF000000)
+                        nonOpaque++;
+                }
+            }
+            if (b > a)
+            {
+                ulong sl = 0, sh = 0;
+                for (int x = a; x < b; x++)
+                {
+                    uint px = Pixel(ref at, x);
+                    sl += Low(px);
+                    sh += High(px);
+                    if (px < 0xFF000000)
+                        nonOpaque++;
+                }
+                l += (sl & Lanes) * wWhole;
+                h += (sh & Lanes) * wWhole;
+            }
+            if ((flags & 0x40) != 0)
+            {
+                uint w = ScaleWeight(cLast, wy);
+                uint px = Pixel(ref at, b);
+                l += Low(px) * w;
+                h += High(px) * w;
+                if (px < 0xFF000000)
+                    nonOpaque++;
+            }
+            if (c == 0 && firstLast is { } extra)
+            {
+                uint px = Pixel(ref at, b);
+                l += Low(px) * ScaleWeight(extra.Lo, wy);
+                h += High(px) * ScaleWeight(extra.Hi, wy);
+                if (px < 0xFF000000)
+                    nonOpaque++;
+            }
+            l &= Lanes;
+            h &= Lanes;
+        }
+
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+        private static uint Pixel(ref byte row, int x) =>
+            System.Runtime.CompilerServices.Unsafe.ReadUnaligned<uint>(ref System.Runtime.CompilerServices.Unsafe.Add(ref row, 4 * x));
+
+        /// <summary>A pixel's channels 0 and 2 as 32-bit lanes.</summary>
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+        private static ulong Low(uint px) => (px & 0xFF) | (ulong)(px & 0xFF0000) << 16;
+
+        /// <summary>A pixel's channels 1 and 3 as 32-bit lanes.</summary>
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+        private static ulong High(uint px) => ((px >> 8) & 0xFF) | (ulong)(px >> 24) << 32;
+        /// <summary>Part from the whole rows' 16-bit sums and AND (Set(sum, and)'s values, the first pixel never shared).</summary>
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+        private static void PartSums(ushort[] sum, byte[] and, int c, int a, int b, int flags, uint cFirst, uint cLast, uint wy, uint wWhole,
+                                     (uint Lo, uint Hi)? firstLast, ref ulong l, ref ulong h, ref int nonOpaque)
+        {
+            int f = a - ((flags & 0x80) != 0 ? 1 : 0);
+            if ((flags & 0x80) != 0)
+            {
+                uint w = ScaleWeight(cFirst, wy);
+                int i = 4 * f;
+                l += (sum[i] | (ulong)sum[i + 2] << 32) * w;
+                h += (sum[i + 1] | (ulong)sum[i + 3] << 32) * w;
+                if (and[i + 3] != 0xFF)
+                    nonOpaque++;
+            }
+            if (b > a)
+            {
+                ulong sl = 0, sh = 0;
+                for (int i = 4 * a, end = 4 * b; i < end; i += 4)
+                {
+                    sl += sum[i] | (ulong)sum[i + 2] << 32;
+                    sh += sum[i + 1] | (ulong)sum[i + 3] << 32;
+                    if (and[i + 3] != 0xFF)
+                        nonOpaque++;
+                }
+                l += (sl & Lanes) * wWhole;
+                h += (sh & Lanes) * wWhole;
+            }
+            if ((flags & 0x40) != 0)
+            {
+                uint w = ScaleWeight(cLast, wy);
+                int i = 4 * b;
+                l += (sum[i] | (ulong)sum[i + 2] << 32) * w;
+                h += (sum[i + 1] | (ulong)sum[i + 3] << 32) * w;
+                if (and[i + 3] != 0xFF)
+                    nonOpaque++;
+            }
+            if (c == 0 && firstLast is { } extra)
+            {
+                int i = 4 * b;
+                l += (sum[i] | (ulong)sum[i + 2] << 32) * ScaleWeight(extra.Lo, wy);
+                h += (sum[i + 1] | (ulong)sum[i + 3] << 32) * ScaleWeight(extra.Hi, wy);
+                if (and[i + 3] != 0xFF)
+                    nonOpaque++;
+            }
+            l &= Lanes;
+            h &= Lanes;
+        }
+
+        /// <summary>One column's part of this row (AddTo's body for column c).</summary>
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+        private void Part(int c, int f, int a, int b, int flags, uint cFirst, uint cLast, uint wy, uint wWhole, bool skipShared,
+                          (uint Lo, uint Hi)? firstLast, ScaleWords? shared0, ref ulong l, ref ulong h, ref int nonOpaque)
         {
             ulong[] lo = m_lo, hi = m_hi;
             int[] cl = m_clear;
-            uint wWhole = ScaleWeight(fullCol, wy);
-            for (int c = 0, n = accLo.Length; c < n; c++)
+            if ((flags & 0x80) != 0)
             {
-                int f = shape[4 * c], a = shape[4 * c + 1], b = shape[4 * c + 2], flags = shape[4 * c + 3];
-                ulong l = accLo[c], h = accHi[c];
-                int nonOpaque = 0;
-                if ((flags & 0x80) != 0)
+                uint w = ScaleWeight(cFirst, wy);
+                if (c == 0 && shared0 is { } s)
                 {
-                    uint w = ScaleWeight(colWx[2 * c], wy);
-                    if (c == 0 && shared0 is { } s)
-                    {
-                        l += s.Lo * w;
-                        h += s.Hi * w;
-                    }
-                    else
-                    {
-                        l += (lo[f + 1] - lo[f]) * w;
-                        h += (hi[f + 1] - hi[f]) * w;
-                        if (!(skipShared && c > 0))
-                            nonOpaque += cl[f + 1] - cl[f];
-                    }
+                    l += s.Lo * w;
+                    h += s.Hi * w;
                 }
-                if (b > a)
+                else
                 {
-                    l += ((lo[b] - lo[a]) & Lanes) * wWhole;
-                    h += ((hi[b] - hi[a]) & Lanes) * wWhole;
-                    nonOpaque += cl[b] - cl[a];
+                    l += (lo[f + 1] - lo[f]) * w;
+                    h += (hi[f + 1] - hi[f]) * w;
+                    if (!(skipShared && c > 0))
+                        nonOpaque += cl[f + 1] - cl[f];
                 }
-                if ((flags & 0x40) != 0)
-                {
-                    uint w = ScaleWeight(colWx[2 * c + 1], wy);
-                    l += (lo[b + 1] - lo[b]) * w;
-                    h += (hi[b + 1] - hi[b]) * w;
-                    nonOpaque += cl[b + 1] - cl[b];
-                }
-                if (c == 0 && firstLast is { } extra)
-                {
-                    l += (lo[b + 1] - lo[b]) * ScaleWeight(extra.Lo, wy);
-                    h += (hi[b + 1] - hi[b]) * ScaleWeight(extra.Hi, wy);
-                    nonOpaque += cl[b + 1] - cl[b];
-                }
-                accLo[c] = l & Lanes;
-                accHi[c] = h & Lanes;
-                clear[c] += nonOpaque;
             }
+            if (b > a)
+            {
+                l += ((lo[b] - lo[a]) & Lanes) * wWhole;
+                h += ((hi[b] - hi[a]) & Lanes) * wWhole;
+                nonOpaque += cl[b] - cl[a];
+            }
+            if ((flags & 0x40) != 0)
+            {
+                uint w = ScaleWeight(cLast, wy);
+                l += (lo[b + 1] - lo[b]) * w;
+                h += (hi[b + 1] - hi[b]) * w;
+                nonOpaque += cl[b + 1] - cl[b];
+            }
+            if (c == 0 && firstLast is { } extra)
+            {
+                l += (lo[b + 1] - lo[b]) * ScaleWeight(extra.Lo, wy);
+                h += (hi[b + 1] - hi[b]) * ScaleWeight(extra.Hi, wy);
+                nonOpaque += cl[b + 1] - cl[b];
+            }
+            l &= Lanes;
+            h &= Lanes;
         }
     }
 

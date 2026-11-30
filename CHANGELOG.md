@@ -23,7 +23,10 @@ What changed in each release of OpenShiina, the newest first. The downloads are 
 - **Heavy scenes faster**: Raillore's split screen about 24 frames a second instead of 15 on a PC
   (sprites mixed 16 bits at a time, the "mask byte 0" copy, 0562 and 055B in vectors; 04C4 shares
   the target's rows out between threads once a composition); blend32, shift32 and the rule's
-  alpha in vectors (Nukitashi 2's blend32 several times faster).
+  alpha in vectors (Nukitashi 2's blend32 several times faster). scale32 (the MMX builds' zoom:
+  Oreimo, Sorcery Jokers, Can Fes!, Entremets) adds each destination row in one pass over its
+  columns, from the source rows themselves: Sorcery Jokers' whole-screen zoom 37 ms instead of 51
+  on one core, about 11 instead of 18 on all.
 - **Every routine of the library's 167 games has a native version** (but Love Revo's, not scanned
   yet): 25 more (EDEN IV, V and FINAL's and Mahou no Shippo's rule wipe, thumbnails, blocks and
   rows of about ten games, Niwaka Ane's copy32, Najimi no Oba-chan's enlarge16). ScnBoot, sweep.ps1

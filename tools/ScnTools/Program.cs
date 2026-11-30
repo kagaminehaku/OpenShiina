@@ -17,6 +17,7 @@
 //   ScnTools routines <game folder> [--like <game folder>...]
 //   ScnTools routine <game folder> <module> <hex offset> [--like <game folder> <module> <hex offset>]
 //   ScnTools routinecheck <game folder> <module> <hex offset> <l[] spec> [cases]
+//   ScnTools routinebench <game folder> <module> <hex offset> <l[] spec> [runs]
 //       The embedded x86 routines, their signatures and C# versions; a C# version against the
 //       x86 code on random input (Routines.cs).
 //   The steps of trying a new game with these: docs/adding-a-game.md (tests/newgame.ps1).
@@ -59,6 +60,7 @@ switch (args.Length > 0 ? args[0] : "")
     case "routines": return Routines.RunAll(args[1..]);
     case "routine": return Routines.RunOne(args[1..]);
     case "routinecheck": return Routines.RunCheck(args[1..]);
+    case "routinebench": return Routines.RunBench(args[1..]);
 }
 if (args.Length >= 4 && args[0] == "dis")
 {
@@ -78,5 +80,6 @@ Console.WriteLine("""
     ScnTools routines <game folder> [--like <game folder>...]
     ScnTools routine <game folder> <module> <hex offset> [--like <game folder> <module> <hex offset>]
     ScnTools routinecheck <game folder> <module> <hex offset> <l[] spec: b65536,300,3840-7680,_> [cases]
+    ScnTools routinebench <game folder> <module> <hex offset> <l[] spec> [runs]
     """);
 return 1;

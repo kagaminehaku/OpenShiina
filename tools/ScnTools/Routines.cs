@@ -143,6 +143,69 @@ static class Routines
         Regex.Replace(Regex.Replace(line, @"^\s*[0-9A-F]{5,8}\s+", ""), @"L_([0-9A-F]+)", "L");
 
     /// <summary>
+    /// ScnTools routinebench <game folder> <module> <hex offset> <l[] spec> [runs]: the routine's
+    /// C# version timed, run so many times (20) on the same input (routinecheck's spec, its ranges
+    /// drawn once), after three runs not counted; the fastest and the median run. The machine's
+    /// threads as the players have them (OPENSHIINA_THREADS=1: one).
+    /// </summary>
+    public static int RunBench(string[] args)
+    {
+        if (args.Length is not (4 or 5))
+        {
+            Console.WriteLine("usage: ScnTools routinebench <game folder> <module> <hex offset> <l[] spec> [runs]");
+            return 1;
+        }
+        using var game = GameArchives.Open(args[0], out string? why);
+        var found = game?.Entries().FirstOrDefault(e => e.Entry.Name.Equals(args[1], StringComparison.OrdinalIgnoreCase));
+        if (game == null || found?.Entry == null)
+        {
+            Console.WriteLine($"{args[0]}: {why ?? "no " + args[1] + " in its archives"}");
+            return 3;
+        }
+        var vm = NewVm(game.EngineVersion.Length > 0 ? game.EngineVersion : "2.49", game.Scheme.Name);
+        int target = vm.AllocateCopy(WarcOpener.OpenEntry(found.Value.Warc, found.Value.Entry)) + Convert.ToInt32(args[2], 16);
+        if (vm.NativeNameAt(target) is not { } name)
+        {
+            Console.WriteLine($"{args[1]} {args[2]}: {vm.NativeSignature(target)} has no C# version");
+            return 2;
+        }
+        var spec = args[3].Split(',');
+        int runs = args.Length == 5 ? int.Parse(args[4]) : 20;
+        var random = new Random(1);
+        static int Size(string s) => int.Parse(s[1..].Split(':')[0]);
+        int stack = vm.Allocate(64 * 4);
+        var l = new int[spec.Length];
+        for (int i = 0; i < spec.Length; i++)
+        {
+            string s = spec[i];
+            if (s.StartsWith('b') || s.StartsWith('w'))
+            {
+                int size = Size(s);
+                l[i] = vm.Allocate(size);
+                var bytes = new byte[size];
+                random.NextBytes(bytes);
+                vm.WriteBytes(l[i], bytes);
+            }
+            else
+                l[i] = s == "_" ? 0 : s.IndexOf('-', 1) is > 0 and int dash ? random.Next(int.Parse(s[..dash]), int.Parse(s[(dash + 1)..]) + 1) : int.Parse(s);
+        }
+        var times = new List<double>();
+        for (int n = -3; n < runs; n++)
+        {
+            for (int i = 0; i < l.Length; i++)
+                vm.Write32(stack + 4 * i, l[i]);
+            long started = System.Diagnostics.Stopwatch.GetTimestamp();
+            vm.RunRoutine(target, stack, x86: false);
+            double ms = System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+            if (n >= 0)
+                times.Add(ms);
+        }
+        times.Sort();
+        Console.WriteLine($"{args[1]} {args[2]} (C# {name}), l[] = {string.Join(", ", l)}: fastest {times[0]:F3} ms, median {times[times.Count / 2]:F3} ms of {runs} runs");
+        return 0;
+    }
+
+    /// <summary>
     /// ScnTools routinecheck <game folder> <module> <hex offset> <l[] spec> [cases]: the routine's
     /// C# version against its x86 code on random input, for a routine no game run reaches (a
     /// sweep skips menus and saves). The spec gives each l[i], comma-separated: "b65536" a buffer
