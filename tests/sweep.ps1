@@ -44,6 +44,8 @@ if ($Again) {
     if ($Only.Count -eq 0) { "Every scenario of $Again ended done."; return }
 }
 if ($Only.Count -gt 0) { $list = @($list | Where-Object { $Only -contains $_ }) }
+# (a game whose story is in its SCN modules has no scenario with message lines: nothing to sweep)
+if (@($list | Where-Object { $_ }).Count -eq 0) { "0 scenarios: no scenario with message lines (a story in SCN modules?)"; return }
 $env:SCNBOOT_SWEEP = '1'; $env:SCNBOOT_CACHE = '256'; $env:SCNBOOT_STALL = '30'
 
 $seconds = @{}
