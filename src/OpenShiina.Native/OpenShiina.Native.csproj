@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- The C++ engine (native/src) for the C# players and tools: the declarations of
+       native/include/openshiina.h and NativeEngine over them (docs/hybrid.md, step 1). The library
+       itself is native/build-mingw/openshiina_engine.dll on Windows, copied next to the program when
+       it has been built. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <RootNamespace>OpenShiina.Native</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup Condition="Exists('$(MSBuildThisFileDirectory)..\..\native\build-mingw\openshiina_engine.dll')">
+    <None Include="..\..\native\build-mingw\openshiina_engine.dll" Link="openshiina_engine.dll" CopyToOutputDirectory="PreserveNewest" Visible="false" />
+  </ItemGroup>
+
+</Project>

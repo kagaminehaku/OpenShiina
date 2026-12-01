@@ -96,15 +96,28 @@ players can run either while the move is checked.
 
 ### 1. The library and its API
 
-- [ ] `native/include/openshiina.h` and its implementation over the core (the callbacks behind
-  the core's host interface).
-- [ ] A shared library target in native/CMakeLists.txt: win-x64 (MinGW UCRT64, as scnrun and the
-  C++ prototype were built; or clang), linux-x64 (gcc). Windows needs the flags the prototype
-  needed (`-include cstdint -include cstring`, `-municode`, `-ldbghelp`).
-- [ ] ParallelRows' pool started and stopped by the handle, not by static constructors.
-- [ ] `OpenShiina.Native` (C#): the declarations, the SafeHandle, the callbacks kept alive.
-- [ ] A test: ScnBoot's start of a game through the library, the pictures compared with the C#
-  engine's.
+- [x] `native/include/openshiina.h` (version 1) and its implementation, `native/src/api/Engine.cpp`:
+  the game started as GameSetup starts it, a host inside the library (the game's files, saves in
+  a folder, the input kept from the window messages, the clock given to each frame, the core's
+  mixer, GDI's text and shapes on Windows: GdiFonts and GdiShapes moved from scnrun into
+  `native/src/platform`), callbacks for the title, full screen, message boxes, the mouse pointer
+  and log lines. `os_set(engine, "test", "1")` runs it as ScnBoot does (music never decoded).
+- [x] The shared library `openshiina_engine` in native/CMakeLists.txt, built on Windows with
+  MinGW UCRT64 (g++ 16.2: MSYS2's own cmake with `-DCMAKE_SYSTEM_NAME=Windows`, or it builds for
+  MSYS): one DLL of 6.9 MB, linked statically, needing only Windows' own DLLs (the UCRT, GDI),
+  exporting the 9 `os_` functions. The core needed `#include <cstdint>` in ScnOpcodes.h and
+  NOMINMAX defined only when MinGW's C++ library has not; the tools with `wmain` link with
+  `-municode`, scnrun with dbghelp. linux-x64 not built yet.
+- [x] ParallelRows' pool made at its first use and stopped by `ParallelRows::Shutdown()` (os_destroy
+  of the last engine), never by a static destructor: the trial's hang at unloading.
+- [x] `src/OpenShiina.Native` (C#): the declarations (LibraryImport), `NativeEngine` over a
+  SafeHandle (os_destroy, then the player's host let go), the callbacks as UnmanagedCallersOnly
+  functions; the DLL copied next to the program when native/build-mingw has it.
+- [x] A test, `tests/OpenShiina.NativeBoot` (nativeboot, ScnBoot's arguments and SCNBOOT_PRESS):
+  2026-12-01, 8 games (Oreimo Plus, Re:Rem Plus, Raillore, Sorcery Jokers, Ayakashibito v2.34,
+  HK7 v2.18, Entremets, Bitch Nee-chan), 1,800 frames with Enter every 120, a picture every 60:
+  all 248 pictures the same as ScnBoot's, byte for byte (`native/tools/scnrun/screencompare.py`).
+- [ ] Still to try: `os_mix` (the players' sound), and the library on Linux.
 
 ### 2. What the C++ core lacks
 

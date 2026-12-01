@@ -144,13 +144,31 @@ private:
     std::atomic<int> m_next{0};
 };
 
+// The pool is made at the first call that needs it and stopped only by Shutdown, never by a static
+// destructor: in a library (the players' openshiina_engine) those run while the library is
+// unloaded, under the loader's lock, where joining threads waits forever
+std::mutex s_poolMutex;
+Pool* s_pool = nullptr;
+
 Pool& ThePool()
 {
-    static Pool pool(std::max(0, MaxParts() - 1));
-    return pool;
+    std::lock_guard lock(s_poolMutex);
+    if (!s_pool)
+        s_pool = new Pool(std::max(0, MaxParts() - 1));
+    return *s_pool;
 }
 
 } // namespace
+
+void Shutdown()
+{
+    Pool* pool;
+    {
+        std::lock_guard lock(s_poolMutex);
+        pool = std::exchange(s_pool, nullptr);
+    }
+    delete pool;
+}
 
 int MaxParts()
 {

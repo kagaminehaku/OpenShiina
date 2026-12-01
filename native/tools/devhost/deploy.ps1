@@ -18,8 +18,13 @@ function Send([string]$to, [string]$file) {
 }
 
 if (-not $NoNsp) {
+    # (the NSPs on the card are deleted only once a new one is packed: without the keys, none is)
+    if (-not (Test-Path -LiteralPath $Keys -PathType Leaf)) { throw "no keys at $Keys (the console's prod.keys)" }
+    $nspFolder = Join-Path $Work 'hacbrewpack_nsp'
+    Remove-Item -Recurse -Force -LiteralPath $nspFolder -ErrorAction SilentlyContinue
     & (Join-Path $PSScriptRoot '..\nsp\build.ps1') -Keys $Keys -Work $Work -Version $Version -Build $Build | Out-Null
-    $packed = Get-ChildItem (Join-Path $Work 'hacbrewpack_nsp') -Filter *.nsp | Select-Object -First 1
+    $packed = Get-ChildItem $nspFolder -Filter *.nsp -ErrorAction SilentlyContinue | Select-Object -First 1
+    if (-not $packed) { throw "no NSP was packed (..\nsp\build.ps1 tells why)" }
     $name = 'OpenShiina-' + (Get-Date -Format 'yyyy-MM-dd-HHmm') + '-switch.nsp'
     foreach ($old in & $devget -Address $Address -Path sdmc:/OpenShiina | Where-Object { $_.Kind -eq 'F' -and $_.Name -like '*.nsp' }) {
         & $devget -Address $Address -Path "sdmc:/OpenShiina/$($old.Name)" -Delete | Out-Null

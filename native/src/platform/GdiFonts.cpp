@@ -1,8 +1,11 @@
 // C# Platform/GdiFonts.cs
-#include "GdiFonts.h"
+#include "platform/GdiFonts.h"
 
 #define WIN32_LEAN_AND_MEAN
+// (MinGW's C++ library defines it already)
+#ifndef NOMINMAX
 #define NOMINMAX
+#endif
 #include <windows.h>
 #undef CreateFont
 
@@ -12,7 +15,7 @@
 
 #include "text/Unicode.h"
 
-namespace openshiina::tools {
+namespace openshiina::platform {
 
 namespace {
 
@@ -269,4 +272,4 @@ int GdiFonts::AddMemoryFonts(const uint8_t* file, size_t length)
     return AddFontMemResourceEx(copy.data(), DWORD(length), nullptr, &count) ? int(count) : 0;
 }
 
-} // namespace openshiina::tools
+} // namespace openshiina::platform

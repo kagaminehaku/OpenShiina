@@ -1,15 +1,18 @@
 // C# Platform/GdiShapes.cs: the part of the surface is copied into a DIB section of its size and the
 // shape drawn there by GDI itself, so it comes out exactly as the game draws it.
-#include "GdiShapes.h"
+#include "platform/GdiShapes.h"
 
 #include <cstring>
 #include <vector>
 
 #define WIN32_LEAN_AND_MEAN
+// (MinGW's C++ library defines it already)
+#ifndef NOMINMAX
 #define NOMINMAX
+#endif
 #include <windows.h>
 
-namespace openshiina::tools {
+namespace openshiina::platform {
 
 void GdiShapes::Ellipse(uint8_t* pixels, int width, int height, int stride, int bytesPerPixel, int l, int t, int r, int b, std::optional<int> brush,
                         std::optional<scripting::ScnPen> pen)
@@ -53,4 +56,4 @@ void GdiShapes::Ellipse(uint8_t* pixels, int width, int height, int stride, int 
     DeleteDC(dc);
 }
 
-} // namespace openshiina::tools
+} // namespace openshiina::platform

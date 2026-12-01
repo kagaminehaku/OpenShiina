@@ -32,4 +32,9 @@ int Parts(int count, int64_t work);
 /// worth it, else at once on this thread.
 void For(int count, int64_t work, const std::function<void(int, int)>& range);
 
+/// Stops the pool's threads (made again by the next call that needs them). Called when the last
+/// engine of the library goes, before the library can be unloaded, with no call running; a program
+/// that leaves without it has its threads ended with it.
+void Shutdown();
+
 } // namespace openshiina::scripting::ParallelRows

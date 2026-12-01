@@ -1,6 +1,7 @@
 # Compares the window pictures ScnBoot (scnboot <game> <frames> <folder> <every>) and scnrun
-# (SCNRUN_PICTURES=<folder>) saved for the same frames, pixel for pixel.
-#   python screencompare.py <ScnBoot folder> <scnrun folder>
+# (SCNRUN_PICTURES=<folder>) or nativeboot (the same arguments as ScnBoot's) saved for the same
+# frames, pixel for pixel.
+#   python screencompare.py <ScnBoot folder> <scnrun or nativeboot folder>
 import os
 import struct
 import sys

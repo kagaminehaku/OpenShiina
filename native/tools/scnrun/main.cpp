@@ -22,17 +22,20 @@
 #include <miniz.h>
 
 #include "archives/FormatManager.h"
-#include "GdiFonts.h"
-#include "GdiShapes.h"
 #include "game/GameData.h"
 #include "platform/Files.h"
+#include "platform/GdiFonts.h"
+#include "platform/GdiShapes.h"
 #include "scripting/ScnVm.h"
 #include "text/Text.h"
 
 // Last: it makes macros of names the interpreter has (FillMemory, MessageBox...)
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
+// (MinGW's C++ library defines it already)
+#ifndef NOMINMAX
 #define NOMINMAX
+#endif
 #include <windows.h>
 #undef MessageBox
 #endif
@@ -306,8 +309,8 @@ private:
 
     game::GameData& m_data;
     std::string m_saveFolder;
-    tools::GdiFonts m_fonts;
-    tools::GdiShapes m_shapes;
+    platform::GdiFonts m_fonts;
+    platform::GdiShapes m_shapes;
     TestMusic m_music;
 };
 

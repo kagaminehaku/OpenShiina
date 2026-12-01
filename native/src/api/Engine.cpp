@@ -1,0 +1,497 @@
+// The C API of include/openshiina.h over the core: a game started as the players start it
+// (GameSetup), with a host of the library's own behind the interpreter (EngineHost: the game's
+// files, its saves in a folder, the input the player's window messages gave, the clock of each
+// frame, the core's sound mixer, GDI's text and shapes on Windows), and the player's callbacks for
+// what only it can do (the window's title, message boxes, the mouse pointer).
+#define OPENSHIINA_BUILDING
+#include "openshiina.h"
+
+#include <algorithm>
+#include <atomic>
+#include <cstring>
+#include <filesystem>
+#include <format>
+#include <memory>
+#include <mutex>
+#include <string>
+
+#include "archives/FormatManager.h"
+#include "audio/ScnMixer.h"
+#include "audio/ScnMusic.h"
+#include "audio/ScnSound.h"
+#include "game/GameData.h"
+#include "game/GameSetup.h"
+#include "platform/Files.h"
+#include "scripting/ParallelRows.h"
+#include "scripting/ScnVm.h"
+#include "text/Text.h"
+
+#ifdef _WIN32
+#include "platform/GdiFonts.h"
+#include "platform/GdiShapes.h"
+#else
+#include "platform/DibShapes.h"
+#endif
+
+using namespace openshiina;
+using namespace openshiina::scripting;
+
+namespace {
+
+std::string Utf8(const std::string& sjis) { return Text::Cp932ToUtf8(sjis); }
+
+std::string Slashes(std::string name)
+{
+    for (char& c : name)
+        if (c == '/')
+            c = '\\';
+    return name;
+}
+
+/// Music in test mode, as scnrun's: nothing decoded, every stream playing until it is closed.
+class TestMusic final : public IScnMusic
+{
+public:
+    int Open(const Bytes&) override { return m_next++; }
+    void Close(int) override {}
+    void Play(int, bool) override {}
+    void Stop(int) override {}
+    void Pause(int) override {}
+    void Resume(int) override {}
+    void SetVolume(int, int) override {}
+    bool IsPlaying(int) override { return true; }
+
+private:
+    int m_next = 1;
+};
+
+class EngineHost final : public IScnHost
+{
+public:
+    EngineHost(game::GameData& data, std::string saves, const os_callbacks& callbacks)
+        : m_data(data), m_saves(std::move(saves)), m_callbacks(callbacks), m_sound(m_mixer), m_music(m_mixer)
+    {
+    }
+
+    /// The clock of the frame being run (os_frame's).
+    uint32_t Clock = 0;
+    /// Test mode (os_set "test"): no sound buffers, music never decoded.
+    bool Test = false;
+
+    // The input as the player's window messages gave it
+    bool Keys[256] = {};
+    int Buttons = 0;
+    int MouseX = 0, MouseY = 0;
+    bool InFront = true;
+
+    audio::ScnMixer& Mixer() { return m_mixer; }
+
+    void Log(const std::string& line)
+    {
+        if (m_callbacks.log)
+            m_callbacks.log(m_callbacks.user, line.c_str());
+    }
+
+    bool ReadFile(const std::string& name, Bytes& data) override { return m_data.Read(Slashes(Utf8(name)), data); }
+    std::optional<int64_t> ArchiveFileSize(const std::string& name) override { return m_data.Size(Slashes(Utf8(name))); }
+    std::optional<int64_t> ArchiveFileSize(const std::string& archive, const std::string& name) override
+    {
+        return m_data.Size(Utf8(archive), Slashes(Utf8(name)));
+    }
+    std::vector<std::string> ArchiveFileNames(const std::string& extension) override
+    {
+        std::vector<std::string> names;
+        for (const auto& name : m_data.Names(extension))
+            names.push_back(Text::Utf8ToCp932(name));
+        return names;
+    }
+    bool MountArchive(const std::string& archive, bool mounted) override { return m_data.Mount(Utf8(archive), mounted); }
+    bool ExecutableCopy(const std::string& name, Bytes& data) override { return m_data.ExecutableCopy(LooseFileSize(name), data); }
+
+    bool ReadLooseFile(const std::string& name, Bytes& data) override
+    {
+        auto path = m_data.LooseFile(Utf8(name));
+        return path && Files::ReadAll(*path, data);
+    }
+
+    // The size from the file system: the install checks ask for the archives' (gigabytes)
+    std::optional<int64_t> LooseFileSize(const std::string& name) override
+    {
+        Bytes bytes;
+        if (Text::EqualsIgnoreCase(Utf8(name), "RIO.INI"))
+            return ReadLooseFile(name, bytes) ? std::optional<int64_t>(int64_t(bytes.size())) : std::nullopt;
+        auto path = m_data.LooseFile(Utf8(name));
+        if (!path)
+            return std::nullopt;
+        std::error_code error;
+        auto size = std::filesystem::file_size(Files::ToPath(*path), error);
+        return error ? std::nullopt : std::optional<int64_t>(int64_t(size));
+    }
+
+    uint32_t Milliseconds() override { return Clock; }
+
+    void SetTitle(const std::string& title) override
+    {
+        if (m_callbacks.set_title)
+            m_callbacks.set_title(m_callbacks.user, Utf8(title).c_str());
+    }
+
+    void SetFullScreen(bool fullScreen) override
+    {
+        if (m_callbacks.set_full_screen)
+            m_callbacks.set_full_screen(m_callbacks.user, fullScreen ? 1 : 0);
+    }
+
+    std::string SaveFolder() override { return m_saves; }
+    bool ReadSaveFile(const std::string& name, Bytes& data) override { return Files::ReadAll(SavePath(name), data); }
+
+    void WriteSaveFile(const std::string& name, const Bytes& bytes) override
+    {
+        if (std::FILE* f = Files::Open(SavePath(name), "wb"))
+        {
+            std::fwrite(bytes.data(), 1, bytes.size(), f);
+            std::fclose(f);
+        }
+    }
+
+    void DeleteSaveFile(const std::string& name) override
+    {
+        std::error_code error;
+        std::filesystem::remove(Files::ToPath(SavePath(name)), error);
+    }
+
+    bool MoveSaveFile(const std::string& from, const std::string& to) override
+    {
+        std::string source = SavePath(from), target = SavePath(to);
+        if (!Files::IsFile(source) || Files::IsFile(target))
+            return false;
+        std::error_code error;
+        std::filesystem::rename(Files::ToPath(source), Files::ToPath(target), error);
+        return !error;
+    }
+
+    int MessageBox(const std::string& text, const std::string& caption, int type) override
+    {
+        Log(std::format("[message box {}] {}", type, Utf8(text)));
+        if (m_callbacks.message_box)
+            return m_callbacks.message_box(m_callbacks.user, Utf8(text).c_str(), Utf8(caption).c_str(), type);
+        return (type & 0xF) == 4 || (type & 0xF) == 3 ? 6 : 1;    // yes / OK
+    }
+
+#ifdef _WIN32
+    IScnFonts* Fonts() override { return &m_fonts; }
+#endif
+    IScnShapes* Shapes() override { return &m_shapes; }
+    IScnSound* Sound() override { return Test ? nullptr : &m_sound; }
+    IScnMusic* Music() override { return Test ? static_cast<IScnMusic*>(&m_testMusic) : &m_music; }
+    void PauseSound(bool paused) override { m_mixer.Paused = paused; }
+
+    bool KeyDown(int key) override { return key >= 0 && key < 256 && Keys[key]; }
+    int MouseButtons() override { return Buttons; }
+    bool Active() override { return InFront; }
+    std::pair<int, int> MousePosition() override { return {MouseX, MouseY}; }
+
+    void SetMousePosition(int x, int y) override
+    {
+        MouseX = x;
+        MouseY = y;
+        if (m_callbacks.set_mouse)
+            m_callbacks.set_mouse(m_callbacks.user, x, y);
+    }
+
+    void ShowPointer(bool shown) override
+    {
+        if (m_callbacks.show_pointer)
+            m_callbacks.show_pointer(m_callbacks.user, shown ? 1 : 0);
+    }
+
+private:
+    std::string SavePath(const std::string& name) { return Files::Combine(m_saves, Files::FileName(Utf8(name))); }
+
+    game::GameData& m_data;
+    std::string m_saves;
+    os_callbacks m_callbacks;
+#ifdef _WIN32
+    platform::GdiFonts m_fonts;
+    platform::GdiShapes m_shapes;
+#else
+    platform::DibShapes m_shapes;
+#endif
+    audio::ScnMixer m_mixer;
+    audio::ScnSound m_sound;
+    audio::ScnMusic m_music;
+    TestMusic m_testMusic;
+};
+
+// The engines alive: the routines' thread pool goes with the last one. The formats' tables
+// (Formats.Json) are the process's: read again only when no engine uses them
+std::mutex s_engines;
+int s_engineCount = 0;
+std::string s_formatsFolder;
+
+void CopyText(const std::string& text, char* buffer, int32_t size)
+{
+    if (!buffer || size <= 0)
+        return;
+    size_t n = std::min(text.size(), size_t(size - 1));
+    std::memcpy(buffer, text.data(), n);
+    buffer[n] = 0;
+}
+
+} // namespace
+
+struct os_engine
+{
+    // (destroyed in the reverse order: the interpreter before its host, the host before the files)
+    std::unique_ptr<game::GameData> Data;
+    game::GameSetup Setup;
+    std::unique_ptr<EngineHost> Host;
+    std::unique_ptr<ScnVm> Vm;
+    std::string Error;
+    bool Failed = false;
+    bool Started = false;
+};
+
+extern "C" {
+
+int32_t os_version(void) { return OS_VERSION; }
+
+os_engine* os_create(int32_t version, const os_callbacks* callbacks, const char* data_folder, const char* game_folder,
+                     const char* saves_root, char* error, int32_t error_size)
+{
+    try
+    {
+        if (version != OS_VERSION)
+            throw std::runtime_error(std::format("This engine library is version {}, the player was built for {}.", OS_VERSION, version));
+        if (!data_folder || !game_folder || !saves_root)
+            throw std::runtime_error("The data, game and saves folders are needed.");
+        os_callbacks copied{};
+        if (callbacks)
+            std::memcpy(&copied, callbacks, std::min(sizeof copied, size_t(std::max(0, callbacks->size))));
+        copied.size = sizeof copied;
+
+        {
+            std::lock_guard lock(s_engines);
+            if (!archives::FormatManager::Instance() || (s_engineCount == 0 && s_formatsFolder != data_folder))
+            {
+                archives::FormatManager::SetInstance(std::make_unique<archives::FormatManager>(Files::Combine(data_folder, "Formats.Json")));
+                s_formatsFolder = data_folder;
+            }
+        }
+        auto archive = game::GameData::FindArchive(game_folder);
+        auto scheme = archive ? archives::FormatManager::Instance()->SchemeForArchive(*archive) : nullptr;
+        if (!scheme)
+            throw std::runtime_error("The game was not recognised.");
+
+        auto engine = std::make_unique<os_engine>();
+        engine->Data = game::GameData::Open(game_folder, scheme);
+        engine->Setup = game::GameSetup::Read(*engine->Data, saves_root);
+        engine->Host = std::make_unique<EngineHost>(*engine->Data, engine->Setup.SaveFolder, copied);
+        engine->Vm = engine->Setup.CreateVm(*engine->Host, data_folder);
+        EngineHost* host = engine->Host.get();
+        engine->Vm->ScriptErrorPassed = [host](const std::string& message) { host->Log("[script error passed] " + message); };
+        std::lock_guard lock(s_engines);
+        s_engineCount++;
+        return engine.release();
+    }
+    catch (const std::exception& e)
+    {
+        CopyText(e.what(), error, error_size);
+    }
+    catch (...)
+    {
+        CopyText("The game could not start.", error, error_size);
+    }
+    return nullptr;
+}
+
+void os_destroy(os_engine* engine)
+{
+    if (!engine)
+        return;
+    try
+    {
+        delete engine;
+    }
+    catch (...)
+    {
+    }
+    std::lock_guard lock(s_engines);
+    if (--s_engineCount == 0)
+        scripting::ParallelRows::Shutdown();
+}
+
+int32_t os_frame(os_engine* engine, uint32_t milliseconds)
+{
+    if (!engine || engine->Failed)
+        return OS_ERROR;
+    ScnVm& vm = *engine->Vm;
+    try
+    {
+        engine->Host->Clock = milliseconds;
+        engine->Started = true;
+        return vm.RunFrame() ? OS_RUNNING : OS_ENDED;
+    }
+    catch (const ScnException& e)
+    {
+        engine->Error = std::format("{}\n  at {}, opcode {:04X}", e.what(), vm.DescribeAddress(e.Address), e.Op);
+    }
+    catch (const std::exception& e)
+    {
+        engine->Error = e.what();
+    }
+    catch (...)
+    {
+        engine->Error = "Unknown error.";
+    }
+    engine->Failed = true;
+    return OS_ERROR;
+}
+
+int32_t os_message(os_engine* engine, uint32_t message, intptr_t wparam, intptr_t lparam)
+{
+    if (!engine || engine->Failed)
+        return 1;
+    EngineHost& host = *engine->Host;
+    ScnVm& vm = *engine->Vm;
+    int w = int(wparam), l = int(lparam);
+    try
+    {
+        switch (message)
+        {
+        case ScnMessage::Close:
+            return vm.CloseWindow() ? 1 : 0;
+        case ScnMessage::ActivateApp:
+            host.InFront = w != 0;
+            vm.Notify(w != 0 ? ScnEvent::Activate : ScnEvent::Deactivate);
+            return 1;
+        case ScnMessage::KeyDown:
+        case ScnMessage::SysKeyDown:
+        case ScnMessage::KeyUp:
+        case 0x0105:    // WM_SYSKEYUP
+            host.Keys[w & 0xFF] = message == ScnMessage::KeyDown || message == ScnMessage::SysKeyDown;
+            break;
+        case 0x0200:    // WM_MOUSEMOVE
+        case ScnMessage::LButtonDown:
+        case ScnMessage::LButtonUp:
+        case ScnMessage::LButtonDoubleClick:
+        case ScnMessage::RButtonDown:
+        case ScnMessage::RButtonUp:
+        case ScnMessage::MButtonDown:
+        case ScnMessage::MButtonUp:
+            host.MouseX = int16_t(l & 0xFFFF);
+            host.MouseY = int16_t(l >> 16);
+            if (message == ScnMessage::LButtonDown || message == ScnMessage::LButtonDoubleClick)
+                host.Buttons |= 1;
+            else if (message == ScnMessage::RButtonDown)
+                host.Buttons |= 2;
+            else if (message == ScnMessage::MButtonDown)
+                host.Buttons |= 4;
+            else if (message == ScnMessage::LButtonUp)
+                host.Buttons &= ~1;
+            else if (message == ScnMessage::RButtonUp)
+                host.Buttons &= ~2;
+            else if (message == ScnMessage::MButtonUp)
+                host.Buttons &= ~4;
+            break;
+        default:
+            break;
+        }
+        vm.WindowMessage(int(message), w, l);
+    }
+    catch (const ScnException& e)
+    {
+        engine->Error = std::format("{}\n  at {}, opcode {:04X}", e.what(), vm.DescribeAddress(e.Address), e.Op);
+        engine->Failed = true;
+    }
+    catch (const std::exception& e)
+    {
+        engine->Error = e.what();
+        engine->Failed = true;
+    }
+    return 1;
+}
+
+const uint8_t* os_picture(os_engine* engine, int32_t* width, int32_t* height, int32_t* stride, os_area* changed)
+{
+    if (!engine)
+        return nullptr;
+    try
+    {
+        ScnVm& vm = *engine->Vm;
+        const Bytes& window = vm.Window();
+        if (width)
+            *width = vm.ScreenWidth;
+        if (height)
+            *height = vm.ScreenHeight;
+        if (stride)
+            *stride = vm.ScreenWidth * 3;
+        if (changed)
+        {
+            ScreenArea area = vm.TakeChangedArea();
+            *changed = {area.L, area.T, area.R, area.B};
+        }
+        return window.data();
+    }
+    catch (...)
+    {
+        return nullptr;
+    }
+}
+
+void os_mix(os_engine* engine, float* samples, int32_t frames)
+{
+    if (!samples || frames <= 0)
+        return;
+    if (!engine)
+    {
+        std::fill(samples, samples + size_t(frames) * 2, 0.0f);
+        return;
+    }
+    engine->Host->Mixer().Read(samples, frames);
+}
+
+int32_t os_set(os_engine* engine, const char* setting, const char* value)
+{
+    if (!engine || !setting || !value)
+        return 0;
+    std::string name = setting;
+    bool on = std::strcmp(value, "1") == 0;
+    if (name == "test" && !engine->Started)
+    {
+        engine->Host->Test = on;
+        if (on)
+            engine->Vm->LoadInBackground = false;
+        return 1;
+    }
+    if (name == "background_load" && !engine->Started)
+    {
+        engine->Vm->LoadInBackground = on;
+        return 1;
+    }
+    if (name == "read_ahead" && !engine->Started)
+    {
+        engine->Vm->ReadAhead = on;
+        return 1;
+    }
+    return 0;
+}
+
+int32_t os_report(os_engine* engine, const char* what, char* buffer, int32_t size)
+{
+    if (!engine || !what)
+        return -1;
+    std::string name = what, text;
+    if (name == "error")
+        text = engine->Error;
+    else if (name == "game")
+        text = engine->Setup.Game;
+    else if (name == "engine")
+        text = engine->Setup.Version;
+    else
+        return -1;
+    CopyText(text, buffer, size);
+    return int32_t(text.size());
+}
+
+} // extern "C"

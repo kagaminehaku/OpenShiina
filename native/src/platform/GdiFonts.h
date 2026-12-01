@@ -2,8 +2,8 @@
 // text comes out with the same glyphs as in the C# player's ScnBoot. One memory device context does
 // all the work; the game's "A" calls are made with the matching "W" calls after decoding the
 // Shift-JIS text, as GDI does for a SHIFTJIS_CHARSET font. The gaiji of translated scenarios
-// (ScnGaiji) are measured and drawn with a Latin face of the font's height (Segoe UI), as there. For
-// scnrun on Windows only.
+// (ScnGaiji) are measured and drawn with a Latin face of the font's height (Segoe UI), as there. The
+// engine library's text on Windows, and scnrun's.
 #pragma once
 
 #include <map>
@@ -11,7 +11,7 @@
 
 #include "scripting/ScnFonts.h"
 
-namespace openshiina::tools {
+namespace openshiina::platform {
 
 class GdiFonts : public scripting::IScnFonts
 {
@@ -42,4 +42,4 @@ private:
     int m_next = 1;
 };
 
-} // namespace openshiina::tools
+} // namespace openshiina::platform

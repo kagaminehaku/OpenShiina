@@ -1,10 +1,10 @@
-// C# Platform/GdiShapes.cs: IScnShapes with Windows GDI, as ScnBoot draws (for scnrun, so that its
-// pictures can be compared with ScnBoot's, and for ellipsecheck).
+// C# Platform/GdiShapes.cs: IScnShapes with Windows GDI, as ScnBoot draws (for the engine library on
+// Windows and scnrun, so that their pictures are ScnBoot's, and for ellipsecheck).
 #pragma once
 
 #include "scripting/ScnTypes.h"
 
-namespace openshiina::tools {
+namespace openshiina::platform {
 
 class GdiShapes : public scripting::IScnShapes
 {
@@ -13,4 +13,4 @@ public:
                  std::optional<scripting::ScnPen> pen) override;
 };
 
-} // namespace openshiina::tools
+} // namespace openshiina::platform

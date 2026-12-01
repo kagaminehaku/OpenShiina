@@ -8,7 +8,7 @@
 #include <string>
 #include <vector>
 
-#include "../scnrun/GdiShapes.h"
+#include "platform/GdiShapes.h"
 #include "platform/DibShapes.h"
 
 using namespace openshiina;
@@ -35,7 +35,7 @@ std::vector<uint8_t> Draw(scripting::IScnShapes& shapes, int width, int height, 
 int main()
 {
     platform::DibShapes dib;
-    tools::GdiShapes gdi;
+    platform::GdiShapes gdi;
     std::map<std::string, Totals> totals;
     auto run = [&](const std::string& kind, int width, int height, int l, int t, int r, int b) {
         auto a = Draw(gdi, width, height, l, t, r, b), c = Draw(dib, width, height, l, t, r, b);

@@ -3,6 +3,7 @@
 #
 #   PC (to compare with the C# player):   cmake -S native -B native/build -G Ninja && cmake --build native/build
 #   Switch:                               native/build-switch.sh (devkitPro's Switch.cmake toolchain)
+#   Windows (the engine library):         MinGW UCRT64 (MSYS2), cmake -G Ninja -DCMAKE_CXX_COMPILER=g++
 cmake_minimum_required(VERSION 3.20)
 project(OpenShiinaNative C CXX)
 
@@ -11,6 +12,10 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
     set(CMAKE_BUILD_TYPE Release)
+endif()
+# The static libraries go into the shared openshiina_engine too
+if(NOT NINTENDO_SWITCH)
+    set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 endif()
 
 add_library(miniz STATIC third_party/miniz/miniz.c)
@@ -100,6 +105,11 @@ add_library(openshiina_core STATIC
     src/text/Unicode.cpp
     src/util/Encoding.cpp
 )
+# Text and shapes with GDI on Windows, as the C# player draws them there
+if(WIN32)
+    target_sources(openshiina_core PRIVATE src/platform/GdiFonts.cpp src/platform/GdiShapes.cpp)
+    target_link_libraries(openshiina_core PUBLIC gdi32)
+endif()
 target_include_directories(openshiina_core PUBLIC src)
 target_include_directories(openshiina_core SYSTEM PUBLIC third_party/json)
 target_link_libraries(openshiina_core PUBLIC miniz)
@@ -265,18 +275,43 @@ if(NINTENDO_SWITCH)
     nx_generate_nacp(player.nacp NAME "OpenShiina" AUTHOR "kagaminehaku" VERSION "0.1.0")
     nx_create_nro(player NACP player.nacp ICON "${CMAKE_CURRENT_SOURCE_DIR}/player/icon.jpg" ROMFS "${PLAYER_ROMFS}" OUTPUT OpenShiina.nro)
 else()
+    # The engine as a library for the players in other languages (include/openshiina.h, docs/hybrid.md):
+    # one file with the C++ and C runtimes in it, only the os_ functions exported
+    add_library(openshiina_engine SHARED src/api/Engine.cpp)
+    target_include_directories(openshiina_engine PUBLIC include)
+    target_link_libraries(openshiina_engine PRIVATE openshiina_core openshiina_audio)
+    set_target_properties(openshiina_engine PROPERTIES PREFIX "" CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON)
+    if(MSVC)
+        target_compile_options(openshiina_engine PRIVATE /W4 /utf-8 /permissive-)
+    else()
+        target_compile_options(openshiina_engine PRIVATE -Wall -Wextra -O3)
+        if(WIN32)
+            target_link_options(openshiina_engine PRIVATE -static -static-libgcc -static-libstdc++)
+        endif()
+    endif()
+
     add_executable(arcdump tools/arcdump/ArcDump.cpp tools/arcdump/main.cpp)
     target_link_libraries(arcdump PRIVATE openshiina_core)
 
     add_executable(spacetest tools/spacetest/SpaceTest.cpp tools/spacetest/main.cpp)
     target_link_libraries(spacetest PRIVATE openshiina_core)
 
-    # scnrun: a game's scripts on the C++ interpreter, to compare with the C# player's ScnBoot
-    add_executable(scnrun tools/scnrun/main.cpp tools/scnrun/GdiFonts.cpp tools/scnrun/GdiShapes.cpp)
-    target_link_libraries(scnrun PRIVATE openshiina_core)
-    # ellipsecheck: DibShapes (the Switch's ellipses) against GDI, the C# GdiEllipseCheck's fixed cases
-    add_executable(ellipsecheck tools/ellipsecheck/main.cpp tools/scnrun/GdiShapes.cpp)
-    target_link_libraries(ellipsecheck PRIVATE openshiina_core)
+    if(WIN32)
+        # scnrun: a game's scripts on the C++ interpreter, to compare with the C# player's ScnBoot
+        add_executable(scnrun tools/scnrun/main.cpp)
+        target_link_libraries(scnrun PRIVATE openshiina_core)
+        # ellipsecheck: DibShapes (the Switch's ellipses) against GDI, the C# GdiEllipseCheck's fixed cases
+        add_executable(ellipsecheck tools/ellipsecheck/main.cpp)
+        target_link_libraries(ellipsecheck PRIVATE openshiina_core)
+        if(MSVC)
+            target_compile_options(scnrun PRIVATE /W4 /utf-8 /permissive-)
+            target_compile_definitions(scnrun PRIVATE _CRT_SECURE_NO_WARNINGS)
+            target_compile_options(ellipsecheck PRIVATE /W4 /utf-8 /permissive-)
+        else()
+            # (dbghelp for SCNRUN_BIG's stacks: MSVC's #pragma lib)
+            target_link_libraries(scnrun PRIVATE dbghelp)
+        endif()
+    endif()
     # moviecheck: each frame of an MPEG-1 or Windows Media movie as the C# player's decoders make it (SHA-256s)
     add_executable(moviecheck tools/moviecheck/main.cpp)
     target_link_libraries(moviecheck PRIVATE openshiina_core)
@@ -287,12 +322,15 @@ else()
     add_executable(routinecheck tools/routinecheck/main.cpp)
     target_link_libraries(routinecheck PRIVATE openshiina_core)
     if(MSVC)
-        target_compile_options(scnrun PRIVATE /W4 /utf-8 /permissive-)
-        target_compile_definitions(scnrun PRIVATE _CRT_SECURE_NO_WARNINGS)
-        target_compile_options(ellipsecheck PRIVATE /W4 /utf-8 /permissive-)
         target_compile_options(routinecheck PRIVATE /W4 /utf-8 /permissive-)
-    endif()
-    if(MSVC)
         target_compile_options(spacetest PRIVATE /W4 /utf-8 /permissive-)
+    endif()
+    # The tools' wmain (their arguments in UTF-16) is MinGW's -municode
+    if(MINGW)
+        foreach(tool arcdump moviecheck gaijicheck routinecheck scnrun)
+            if(TARGET ${tool})
+                target_link_options(${tool} PRIVATE -municode)
+            endif()
+        endforeach()
     endif()
 endif()
