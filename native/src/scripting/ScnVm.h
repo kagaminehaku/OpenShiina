@@ -16,6 +16,7 @@
 // by those parts, and each has its own ScnVm.<Part>.cpp.
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <cstring>
@@ -155,6 +156,10 @@ public:
     /// when it is short) when they are not one piece of memory or share bytes with [avoid, avoid +
     /// avoidLength), a block the reader writes.
     const uint8_t* ReadView(int address, int length, openshiina::Bytes& spare, int avoid = 0, int avoidLength = 0);
+    /// The rows a routine writes (rows of rowBytes, stride apart) share no byte with the rows it reads
+    /// (each source's start and stride, rows of rowBytes + extra), and all of them are each in one piece of
+    /// memory: its rows may then be shared out between threads (ParallelRows).
+    bool RowsApart(int dst, int dstStride, std::initializer_list<std::pair<int, int>> sources, int rows, int rowBytes, int extra = 0) const;
     void WriteBytes(int address, const uint8_t* bytes, int length);
     void WriteBytes(int address, const openshiina::Bytes& bytes) { WriteBytes(address, bytes.data(), int(bytes.size())); }
     void ReadBytes(int address, uint8_t* bytes, int length);
@@ -476,6 +481,24 @@ public:
     /// lane after the other, on random values (ties and huge ones among them): what differed, empty
     /// when nothing (the Switch player tells it at its start: its NEON lanes are tried only there).
     static std::string CheckVectorLanes();
+
+    // ---- "Play from here" and the line shown (ScnVm.Warp.cpp, ScnVm.Lines.cpp) ----
+
+    /// Plays from line `line` (from 1) of the scenario `file` (Shift-JIS, "MAK01_02A.TXT"), once the
+    /// scripts read the first of `scenarios` (a new game); the saves stay in memory from now on.
+    void PlayFrom(const std::string& file, int line, const std::vector<std::string>& scenarios);
+    /// A message line of a scenario was shown ("MAK00.TXT:28", UTF-8), each time it changes; the
+    /// lines are looked for only while it is set.
+    std::function<void(const std::string&)> LineShown;
+    /// The scenario line shown last, or empty.
+    std::string ShownLine;
+    /// A movie plays (a slot's, a graph's or the movie window's at state 3).
+    bool MoviePlaying() const
+    {
+        auto playing = [](const Movie& m) { return m.State == 3; };
+        return std::any_of(m_movies.begin(), m_movies.end(), playing) || std::any_of(m_graphMovies.begin(), m_graphMovies.end(), playing)
+               || m_windowMovie.State == 3;
+    }
     /// The NEON blends of the sprites (04C4) against the scalar ones (part of CheckVectorLanes).
     static std::string CheckSpriteLanes();
     /// Ero-On! START 5E2D6: the scaling-down case of the first v2.49 build.
@@ -834,10 +857,11 @@ private:
     bool m_translationTablesRead = false;
     ScnGaiji m_gaiji;
     bool IsSaveFolder(const std::string& path);
-    bool ReadSave(const std::string& name, openshiina::Bytes& data) { return m_host.ReadSaveFile(name, data); }
-    void WriteSave(const std::string& name, const openshiina::Bytes& data) { m_host.WriteSaveFile(name, data); }
-    void DeleteSave(const std::string& name) { m_host.DeleteSaveFile(name); }
-    bool MoveSave(const std::string& from, const std::string& to) { return m_host.MoveSaveFile(from, to); }
+    // (the saves stay in memory while a line is played from: ScnVm.Warp.cpp)
+    bool ReadSave(const std::string& name, openshiina::Bytes& data);
+    void WriteSave(const std::string& name, const openshiina::Bytes& data);
+    void DeleteSave(const std::string& name);
+    bool MoveSave(const std::string& from, const std::string& to);
     std::string m_iniFile;
     std::map<std::tuple<std::string, std::string, std::string>, std::string> m_iniWritten;
     std::unordered_map<int, OpenFile> m_files;
@@ -1286,6 +1310,42 @@ private:
     bool m_textWentOn = false;
     void ForgetRoutines();
     void PlayFromModule(ScnContext& c, const std::string& file);
+    // Warp: the line to play from (the scenario's name, the line from 1) until the scripts read a
+    // scenario; the game's scenarios (SjisFold), so that other .TXT files are left alone
+    std::optional<std::pair<std::string, int>> m_playFrom;
+    std::unordered_set<std::string> m_playScenarios;
+    // the scenario asked for that gives the one put in place (as the scripts ask), and that one
+    std::string m_playAlias, m_playTarget;
+    int m_playLine = 0;
+    std::optional<openshiina::Bytes> m_playData;
+    // Ctrl held for the scripts from the scenario put in place to the first text shown (PlaySkipFrames at most)
+    bool m_playSkip = false;
+    int m_playSkipEnd = 0;
+    // the saves while they stay in memory (by SjisFold of their name; none: deleted)
+    bool m_savesInMemory = false;
+    std::unordered_map<std::string, std::optional<openshiina::Bytes>> m_memorySaves;
+    bool m_titleSkipped = false;
+    openshiina::Bytes m_playLoaded;
+    /// The scenario the scripts get for `name` when it is the one put in place (its data, the name
+    /// of the scenario it is), else false. The first scenario they load (load) is the one put in place.
+    bool PlayFromScenario(const std::string& name, bool load, std::string& playName, openshiina::Bytes& data);
+    const openshiina::Bytes* PlayFromData();
+    void PlayFromShown();
+    std::optional<int> MainModuleBlock(ScnContext& c);
+    void SkipTitleCall(ScnContext& c, std::optional<int> target = std::nullopt);
+    // Lines: the scenarios the scripts read last, the newest first (Lines: made when first looked in)
+    struct RecentScenario
+    {
+        std::string File;
+        openshiina::Bytes Data;
+        std::optional<std::vector<std::optional<std::u32string>>> Lines;
+    };
+    std::vector<std::shared_ptr<RecentScenario>> m_recentScenarios;
+    std::shared_ptr<RecentScenario> m_shownScenario;
+    int m_shownIndex = -1;
+    void NoteScenario(const std::string& name, const openshiina::Bytes& data);
+    void NoteShownText(int text);
+    std::u32string Comparable(const uint8_t* text, size_t length);
     void PumpGraphMovies();
     void StepMusicFades();
 

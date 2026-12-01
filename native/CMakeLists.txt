@@ -13,6 +13,10 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
     set(CMAKE_BUILD_TYPE Release)
 endif()
+# MinGW's programs and library with its C++ runtime inside: run from anywhere, not only MSYS2's shell
+if(MINGW)
+    add_link_options(-static -static-libgcc -static-libstdc++)
+endif()
 # The static libraries go into the shared openshiina_engine too
 if(NOT NINTENDO_SWITCH)
     set(CMAKE_POSITION_INDEPENDENT_CODE ON)
@@ -46,6 +50,7 @@ add_library(openshiina_core STATIC
     src/formats/WmaProAudio.cpp
     src/game/GameData.cpp
     src/game/GameSetup.cpp
+    src/game/SchemeDetector.cpp
     src/game/TranslationTables.cpp
     src/io/ArcView.cpp
     src/io/Checksum.cpp
@@ -73,6 +78,7 @@ add_library(openshiina_core STATIC
     src/scripting/ScnVm.Gdi.cpp
     src/scripting/ScnVm.Input.cpp
     src/scripting/ScnVm.Layers.cpp
+    src/scripting/ScnVm.Lines.cpp
     src/scripting/ScnVm.Menus.cpp
     src/scripting/ScnVm.Misc.cpp
     src/scripting/ScnVm.GraphMovie.cpp
@@ -83,7 +89,6 @@ add_library(openshiina_core STATIC
     src/scripting/ScnVm.NativeRoutines.cpp
     src/scripting/ScnVm.OldEngines.cpp
     src/scripting/ScnVm.Paint.cpp
-    src/scripting/ScnVm.Pending.cpp
     src/scripting/ScnVm.Pictures.cpp
     src/scripting/ScnVm.Printf.cpp
     src/scripting/ScnVm.ReadAhead.cpp
@@ -98,7 +103,9 @@ add_library(openshiina_core STATIC
     src/scripting/ScnVm.Surfaces.cpp
     src/scripting/ScnVm.System.cpp
     src/scripting/ScnVm.Text.cpp
+    src/scripting/ScnVm.Warp.cpp
     src/scripting/ScnVm.Window.cpp
+    src/scripting/VectorRows.cpp
     src/scripting/X86Decoder.cpp
     src/scripting/X86Routine.cpp
     src/text/Text.cpp
@@ -285,9 +292,6 @@ else()
         target_compile_options(openshiina_engine PRIVATE /W4 /utf-8 /permissive-)
     else()
         target_compile_options(openshiina_engine PRIVATE -Wall -Wextra -O3)
-        if(WIN32)
-            target_link_options(openshiina_engine PRIVATE -static -static-libgcc -static-libstdc++)
-        endif()
     endif()
 
     add_executable(arcdump tools/arcdump/ArcDump.cpp tools/arcdump/main.cpp)
@@ -318,6 +322,15 @@ else()
     # gaijicheck: the translation code on test data, as the C# player's makes it
     add_executable(gaijicheck tools/gaijicheck/main.cpp)
     target_link_libraries(gaijicheck PRIVATE openshiina_core)
+    # scnboot: the C# test runner ScnBoot on the C++ core, its switches and output (tests/sweep.ps1 -Engine cpp)
+    add_executable(scnboot tools/scnboot/main.cpp)
+    target_include_directories(scnboot SYSTEM PRIVATE third_party)
+    target_link_libraries(scnboot PRIVATE openshiina_core openshiina_audio audio_codecs)
+    if(NOT MSVC)
+        target_compile_options(scnboot PRIVATE -Wall -Wextra)
+    endif()    # kernelcheck: the vector rows (VectorRows.h, SSE2 / NEON / AVX2) against their plain loops
+    add_executable(kernelcheck tools/kernelcheck/main.cpp)
+    target_link_libraries(kernelcheck PRIVATE openshiina_core)
     # routinecheck: the x86 routines' signatures against the C# player's (ScnTools routines)
     add_executable(routinecheck tools/routinecheck/main.cpp)
     target_link_libraries(routinecheck PRIVATE openshiina_core)
@@ -327,7 +340,7 @@ else()
     endif()
     # The tools' wmain (their arguments in UTF-16) is MinGW's -municode
     if(MINGW)
-        foreach(tool arcdump moviecheck gaijicheck routinecheck scnrun)
+        foreach(tool arcdump moviecheck gaijicheck routinecheck scnrun scnboot)
             if(TARGET ${tool})
                 target_link_options(${tool} PRIVATE -municode)
             endif()

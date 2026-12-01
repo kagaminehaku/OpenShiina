@@ -9,9 +9,12 @@
 #include "scripting/ScnVm.h"
 
 #include <algorithm>
+#include <climits>
 #include <bit>
 
 #include "scripting/NativeHelpers.h"
+#include "scripting/ParallelRows.h"
+#include "scripting/VectorRows.h"
 #include "text/Text.h"
 
 namespace openshiina::scripting {
@@ -375,15 +378,21 @@ void ScnVm::RegisterNativeRoutines()
             vm.RunX86(c, a);
             return;
         }
-        openshiina::Bytes mask(RowBytes);
-        for (int y = 0; y < Height; y++, dst += stride, src += stride)
-        {
-            // (the second bytes are read before the first ones are written: in place too)
-            vm.ReadBytes(src, mask.data(), RowBytes);
-            uint8_t* row = vm.Bytes(dst, RowBytes);
-            for (int x = 0; x < RowBytes; x += 4)
-                row[x] = uint8_t(row[x] * (mask[size_t(x + 1)] + 1) >> 8);
-        }
+        auto level = Simd::Best();
+        auto rows = [&](int from, int to) {
+            openshiina::Bytes mask(RowBytes);
+            for (int y = from; y < to; y++)
+            {
+                // (the second bytes are read before the first ones are written: in place too)
+                vm.ReadBytes(src + y * stride, mask.data(), RowBytes);
+                VectorRows::MaskByte0(level, vm.Bytes(dst + y * stride, RowBytes), mask.data(), RowBytes);
+            }
+        };
+        // each row read and written alone (in place, or apart): on several cores in one piece of memory
+        if (vm.IsContiguous(int(span.Start), int(span.Length)) && vm.IsContiguous(int(RowsSpan(src, stride, Height, RowBytes).Start), int(span.Length)))
+            ParallelRows::For(Height, int64_t(Width) * Height, rows);
+        else
+            rows(0, Height);
     });
     // Raillore 39A40C: the width of the string at l[0] - each byte's width from a table of 256, "[" /
     // "{" choosing l[1]'s / l[3]'s table, "]" / "}" l[2]'s again, a lead byte l[4] for its two bytes;
@@ -1507,16 +1516,29 @@ void ScnVm::EnlargeWhole(ScnContext& c, const ScnNativeArgs& a, int n, int width
         RunX86(c, a);
         return;
     }
-    openshiina::Bytes input(static_cast<size_t>(inBytes)), output(static_cast<size_t>(outBytes));
-    for (int y = 0; y < height; y++, src += srcStride - srcBack, dst -= dstBack)
-    {
-        ReadBytes(src, input.data(), inBytes);
-        for (int x = 0; x < width; x++)
-            for (int k = 0; k < n; k++)
-                std::memcpy(&output[size_t((x * n + k) * 4)], &input[size_t(x * 4)], 4);
-        for (int k = 0; k < n; k++, dst += dstStride)
-            WriteBytes(dst, output);
-    }
+    // Each source row's n rows: on several cores when the rows follow each other without going
+    // back (each source row read alone, each target row written alone)
+    auto rows = [&](int from, int to) {
+        openshiina::Bytes input(static_cast<size_t>(inBytes)), output(static_cast<size_t>(outBytes));
+        int s = src + from * (srcStride - srcBack), d = dst + from * (n * dstStride - dstBack);
+        for (int y = from; y < to; y++, s += srcStride - srcBack, d -= dstBack)
+        {
+            ReadBytes(s, input.data(), inBytes);
+            uint32_t* out = reinterpret_cast<uint32_t*>(output.data());
+            const uint32_t* in = reinterpret_cast<const uint32_t*>(input.data());
+            for (int x = 0; x < width; x++)
+                for (int k = 0; k < n; k++)
+                    out[x * n + k] = in[x];
+            for (int k = 0; k < n; k++, d += dstStride)
+                WriteBytes(d, output);
+        }
+    };
+    auto source = RowsSpan(src, srcStride, height, inBytes);
+    auto whole = [this](Span64 s) { return s.Start >= 0 && s.Length <= INT32_MAX && IsContiguous(int(s.Start), int(s.Length)); };
+    if (srcBack == 0 && dstBack == 0 && whole(target) && whole(source))
+        ParallelRows::For(height, int64_t(width) * n * height * n, rows);
+    else
+        rows(0, height);
 }
 
 void ScnVm::ClearFrame(ScnContext& c, const ScnNativeArgs& a)
@@ -1679,7 +1701,18 @@ void ScnVm::BlankS25(ScnContext& c, const ScnNativeArgs& a, bool clear)
         RunX86(c, a);
         return;
     }
-    if (clear)
+    // (the picture cleared first, 8 MB for a 1920 x 1080 one: on several cores in one piece of memory)
+    if (clear && bytes >= (1 << 20) && IsContiguous(dst, bytes))
+    {
+        uint8_t* block = Bytes(dst, bytes);
+        constexpr int Piece = 1 << 16;
+        int pieces = (bytes + Piece - 1) / Piece;
+        ParallelRows::For(pieces, int64_t(bytes) / 4, [&](int from, int to) {
+            size_t start = size_t(from) * Piece, end = std::min(size_t(to) * Piece, size_t(bytes));
+            std::memset(block + start, 0, end - start);
+        });
+    }
+    else if (clear)
         FillMemory(dst, bytes, 0);
     Write32(dst, 0x353253);
     Write32(dst + 4, frames);

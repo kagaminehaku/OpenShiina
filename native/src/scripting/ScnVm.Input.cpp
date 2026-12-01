@@ -32,12 +32,7 @@ std::string ScnVm::RioSection()
     return "";
 }
 
-bool ScnVm::KeyHeld(int virtualKey)
-{
-    // A key held, as the scripts see it (Ctrl too while a scene is skipped to a line to play from,
-    // which is not here yet)
-    return m_host.KeyDown(virtualKey);
-}
+// (KeyHeld: ScnVm.Warp.cpp)
 
 int ScnVm::Buttons()
 {

@@ -18,9 +18,14 @@
 #include "scripting/ScnVm.h"
 
 #include <algorithm>
+#include <atomic>
+#include <cstdio>
+#include <cstdlib>
 #include <cstring>
+#include <string>
 
 #include "scripting/ParallelRows.h"
+#include "scripting/Simd.h"
 #include "scripting/ScaleDivider.h"
 #include "scripting/X86Ops.h"
 
@@ -269,6 +274,134 @@ void Enlarge32Steps(const Enlarge32Table& t, bool two, std::vector<Enlarge32Step
     }
 }
 
+
+// ---- The rows as vectors (Simd.h): no walk, each destination pixel ((W0 P[i0] + W1 P[i1]) >> 8, then
+// the row's weight), P the source row (or the two mixed) in 16-bit lanes. A whole column is W0 = 256
+// and W1 = 0 (256 P >> 8 = P in 16 bits), a weighted one W1 = 0: the walk's sums, lane for lane ----
+
+/// The columns of one kind of row (Enlarge32Steps) as the vectors take them, padded to whole steps.
+struct Enlarge32Columns
+{
+    std::vector<uint32_t> First, Second;
+    std::vector<uint16_t> W0, W1;
+    bool Valid = false;
+};
+
+constexpr int Enlarge32Pad = 8;
+
+Enlarge32Columns MakeColumns(const Enlarge32Table& t, bool two, int outPixels, int sourcePixels)
+{
+    std::vector<Enlarge32Step> steps;
+    Enlarge32Steps(t, two, steps);
+    Enlarge32Columns c;
+    if (int(steps.size()) != outPixels)
+        return c;
+    size_t padded = size_t((outPixels + Enlarge32Pad - 1) / Enlarge32Pad * Enlarge32Pad);
+    c.First.assign(padded, 0);
+    c.Second.assign(padded, 0);
+    c.W0.assign(padded * 4, 0);
+    c.W1.assign(padded * 4, 0);
+    for (size_t o = 0; o < steps.size(); o++)
+    {
+        const auto& s = steps[o];
+        int second = s.What == Enlarge32Step::Mixed ? s.Next : s.Cur;
+        if (s.Cur < 0 || s.Cur >= sourcePixels || second < 0 || second >= sourcePixels)
+            return {};
+        c.First[o] = uint32_t(s.Cur);
+        c.Second[o] = uint32_t(second);
+        uint64_t w0 = s.What == Enlarge32Step::Full ? 0x0100'0100'0100'0100ull : s.W0;
+        uint64_t w1 = s.What == Enlarge32Step::Mixed ? s.W1 : 0;
+        for (int k = 0; k < 4; k++)
+        {
+            c.W0[o * 4 + size_t(k)] = uint16_t(w0 >> (16 * k));
+            c.W1[o * 4 + size_t(k)] = uint16_t(w1 >> (16 * k));
+        }
+    }
+    c.Valid = true;
+    return c;
+}
+
+#ifdef OPENSHIINA_VECTORS
+template <int L>
+[[gnu::always_inline]] inline void Enlarge32RowVectors(const Enlarge32Columns& c, const uint32_t* upper, const uint32_t* lower, bool two,
+                                                       bool weighted, uint64_t wUpper, uint64_t wLower, uint64_t rowWeight, uint16_t* p,
+                                                       int sourcePixels, uint32_t* output, int outPixels)
+{
+    typedef uint16_t V __attribute__((vector_size(L)));
+    typedef uint8_t H __attribute__((vector_size(L / 2)));
+    constexpr int Pixels = L / 8;
+    V wu, wl, rw;
+    for (int k = 0; k < L / 2; k++)
+    {
+        wu[k] = uint16_t(wUpper >> (16 * (k & 3)));
+        wl[k] = uint16_t(wLower >> (16 * (k & 3)));
+        rw[k] = uint16_t(rowWeight >> (16 * (k & 3)));
+    }
+    // the source pixels (the two rows mixed) in lanes
+    for (int x = 0; x < sourcePixels; x += Pixels)
+    {
+        H hu;
+        std::memcpy(&hu, upper + x, L / 2);
+        V u = __builtin_convertvector(hu, V);
+        if (two)
+        {
+            H hl;
+            std::memcpy(&hl, lower + x, L / 2);
+            u = (u * wu + __builtin_convertvector(hl, V) * wl) >> 8;
+        }
+        std::memcpy(p + 4 * x, &u, L);
+    }
+    // each destination pixel
+    for (int o = 0; o < outPixels; o += Pixels)
+    {
+        V a, b, w0, w1;
+        for (int j = 0; j < Pixels; j++)
+        {
+            std::memcpy(reinterpret_cast<uint8_t*>(&a) + 8 * j, p + 4 * c.First[size_t(o + j)], 8);
+            std::memcpy(reinterpret_cast<uint8_t*>(&b) + 8 * j, p + 4 * c.Second[size_t(o + j)], 8);
+        }
+        std::memcpy(&w0, c.W0.data() + 4 * o, L);
+        std::memcpy(&w1, c.W1.data() + 4 * o, L);
+        V v = (w0 * a + w1 * b) >> 8;
+        if (weighted)
+            v = (v * rw) >> 8;
+        H bytes = __builtin_convertvector(v, H);
+        std::memcpy(output + o, &bytes, L / 2);
+    }
+}
+
+#ifdef OPENSHIINA_AVX2
+[[gnu::target("avx2")]] void Enlarge32RowAvx2(const Enlarge32Columns& c, const uint32_t* upper, const uint32_t* lower, bool two, bool weighted,
+                                              uint64_t wUpper, uint64_t wLower, uint64_t rowWeight, uint16_t* p, int sourcePixels,
+                                              uint32_t* output, int outPixels)
+{
+    Enlarge32RowVectors<32>(c, upper, lower, two, weighted, wUpper, wLower, rowWeight, p, sourcePixels, output, outPixels);
+}
+#endif
+#endif
+
+/// A destination row by the vectors; false where they cannot (no vectors, or columns they do not take).
+bool Enlarge32RowFast(Simd::Level level, const Enlarge32Columns& c, const Enlarge32RowWork& row, const uint32_t* upper, const uint32_t* lower,
+                      uint16_t* p, int sourcePixels, uint32_t* output, int outPixels)
+{
+    if (!c.Valid || level == Simd::Level::Plain)
+        return false;
+    bool two = row.Kind == Enlarge32Row::Two || row.Kind == Enlarge32Row::WholeTwo;
+    bool weighted = row.Kind == Enlarge32Row::Single;
+#ifdef OPENSHIINA_AVX2
+    if (level == Simd::Level::Avx2)
+    {
+        Enlarge32RowAvx2(c, upper, lower, two, weighted, row.Upper, row.Lower, row.Weight, p, sourcePixels, output, outPixels);
+        return true;
+    }
+#endif
+#ifdef OPENSHIINA_VECTORS
+    Enlarge32RowVectors<16>(c, upper, lower, two, weighted, row.Upper, row.Lower, row.Weight, p, sourcePixels, output, outPixels);
+    return true;
+#else
+    return false;
+#endif
+}
 } // namespace
 
 bool ScnVm::Enlarge32(int dst, int dstPitch, int dl, int dt, int dr, int db, int src, int srcPitch, int sl, int st, int sr, int sb)
@@ -407,15 +540,48 @@ bool ScnVm::Enlarge32(int dst, int dstPitch, int dl, int dt, int dr, int db, int
     // out (unaligned in script memory)
     int sourcePixels = (sW >> 4) + 8;
     int outPixels = (hasLeft ? 1 : 0) + wholeColumns + (hasRight ? 1 : 0);
+    // The vectors' columns for each kind of row (else the walk); OPENSHIINA_VERIFY_VECTORS=1 runs the
+    // walk too and tells when they differ (the walk's bytes kept)
+    auto level = Simd::Best();
+    Enlarge32Columns columnsOne, columnsTwo;
+    if (level != Simd::Level::Plain)
+    {
+        columnsOne = MakeColumns(table, false, outPixels, sourcePixels);
+        columnsTwo = MakeColumns(table, true, outPixels, sourcePixels);
+    }
+    static const bool verify = [] {
+        const char* v = std::getenv("OPENSHIINA_VERIFY_VECTORS");
+        return v && std::string(v) == "1";
+    }();
+    int padSource = (sourcePixels + Enlarge32Pad - 1) / Enlarge32Pad * Enlarge32Pad;
+    int padOut = (outPixels + Enlarge32Pad - 1) / Enlarge32Pad * Enlarge32Pad;
     auto runRows = [&](int from, int to) {
-        std::vector<uint32_t> upper(static_cast<size_t>(sourcePixels)), lower(static_cast<size_t>(sourcePixels)), output(static_cast<size_t>(outPixels));
+        std::vector<uint32_t> upper(static_cast<size_t>(padSource)), lower(static_cast<size_t>(padSource)), output(static_cast<size_t>(padOut)),
+            check;
+        std::vector<uint16_t> lanes(static_cast<size_t>(padSource) * 4);
         for (size_t r = size_t(from); r < size_t(to); r++)
         {
             const auto& row = rows[r];
+            bool twoRows = row.Kind == Enlarge32Row::Two || row.Kind == Enlarge32Row::WholeTwo;
             ReadBytes(row.Source, reinterpret_cast<uint8_t*>(upper.data()), sourcePixels * 4);
-            if (row.Kind == Enlarge32Row::Two || row.Kind == Enlarge32Row::WholeTwo)
+            if (twoRows)
                 ReadBytes(row.Source + srcPitch, reinterpret_cast<uint8_t*>(lower.data()), sourcePixels * 4);
-            Enlarge32Walk(table, row, upper.data(), lower.data(), output.data());
+            if (!Enlarge32RowFast(level, twoRows ? columnsTwo : columnsOne, row, upper.data(), lower.data(), lanes.data(), padSource, output.data(),
+                                  padOut))
+                Enlarge32Walk(table, row, upper.data(), lower.data(), output.data());
+            else if (verify)
+            {
+                check.assign(output.size(), 0);
+                Enlarge32Walk(table, row, upper.data(), lower.data(), check.data());
+                if (std::memcmp(check.data(), output.data(), size_t(outPixels) * 4) != 0)
+                {
+                    static std::atomic<int> told{0};
+                    if (told++ < 5)
+                        std::printf("  [vectors] enlarge32 (%s) differs from the walk: row %zu of %zu, %d pixels\n", Simd::Name(level), r, rows.size(),
+                                    outPixels);
+                    output.swap(check);
+                }
+            }
             WriteBytes(row.Target, reinterpret_cast<const uint8_t*>(output.data()), outPixels * 4);
         }
     };

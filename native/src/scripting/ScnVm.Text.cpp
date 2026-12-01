@@ -321,6 +321,7 @@ void ScnVm::AddString(const std::string& original, const std::string& translatio
 
 void ScnVm::SetText(int rec, int x, int y, int text)
 {
+    NoteShownText(text);
     // FUN_00431730: the record's text, optionally with a new position
     size_t index = size_t(G(rec, RIndex) % TextRecords);
     m_lastKind[index] = ScnGaiji::Kind::None;

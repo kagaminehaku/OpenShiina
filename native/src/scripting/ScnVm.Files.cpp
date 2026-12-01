@@ -166,7 +166,7 @@ const openshiina::Bytes* ScnVm::ModuleFile(const std::string& name)
     return m_moduleCopyFound ? &m_moduleCopy : nullptr;
 }
 
-bool ScnVm::ReadScriptFile(const std::string& path, openshiina::Bytes& data, bool)
+bool ScnVm::ReadScriptFile(const std::string& path, openshiina::Bytes& data, bool load)
 {
     auto p = ResolvePath(path);
     if (!p)
@@ -178,6 +178,12 @@ bool ScnVm::ReadScriptFile(const std::string& path, openshiina::Bytes& data, boo
     if (const auto* module = ModuleFile(p->Name))
     {
         data = *module;
+        return true;
+    }
+    // "Play from here": the scenario put in place of the one asked for (ScnVm.Warp.cpp)
+    if (std::string playName; PlayFromScenario(p->Name, load, playName, data))
+    {
+        LearnScenario(playName, data);
         return true;
     }
     if (auto kept = m_fileCache.find(Upper(p->Name)); kept != m_fileCache.end())

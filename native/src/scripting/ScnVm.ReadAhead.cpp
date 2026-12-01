@@ -249,6 +249,8 @@ bool ScnVm::TakeShared(const std::string& name, openshiina::Bytes& data)
 
 void ScnVm::LearnScenario(const std::string& name, const openshiina::Bytes& text)
 {
+    // Its lines, to tell which one is shown (ScnVm.Lines.cpp)
+    NoteScenario(name, text);
     // The scenario being played, read again, goes on where it was
     if (!LoadInBackground || !ReadAhead || SjisFold(name) == m_scenarioName)
         return;

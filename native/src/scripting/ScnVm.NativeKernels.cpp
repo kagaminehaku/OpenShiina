@@ -14,6 +14,7 @@
 #include <cstring>
 
 #include "scripting/NativeHelpers.h"
+#include "scripting/VectorRows.h"
 
 namespace openshiina::scripting {
 
@@ -63,25 +64,23 @@ void ScnVm::RegisterNativeKernels()
                            return;
                        uint32_t w = uint32_t(uint64_t(rb) * 0x101 / (ra + rb)), w2 = 0x101 - w;
                        int bytes = width * 4;
-                       openshiina::Bytes spareA, spareB;
-                       for (int y = 0; y < height; y++, dst += sd, pa += sa, pb += sb)
-                       {
-                           // the rows in place (copied when they share bytes with the row written)
-                           const uint8_t* rowA = vm.ReadView(pa, bytes, spareA, dst, bytes);
-                           const uint8_t* rowB = vm.ReadView(pb, bytes, spareB, dst, bytes);
-                           uint8_t* output = vm.Bytes(dst, bytes);
-                           for (int p = 0; p < bytes; p += 4)
+                       auto level = Simd::Best();
+                       auto rows = [&](int from, int to) {
+                           openshiina::Bytes spareA, spareB;
+                           for (int y = from; y < to; y++)
                            {
-                               bool aClear = rowA[p] == 0, bClear = rowB[p] == 0;
-                               for (int k = 0; k < 4; k++)
-                               {
-                                   uint32_t va = aClear && k > 0 ? rowB[p + k] : rowA[p + k];
-                                   uint32_t vb = bClear && k > 0 ? rowA[p + k] : rowB[p + k];
-                                   uint32_t sum = (va * w + vb * w2) & 0xFFFF;
-                                   output[p + k] = uint8_t(std::min(255u, sum >> 8));
-                               }
+                               int d = dst + y * sd;
+                               // the rows in place (copied when they share bytes with the row written)
+                               const uint8_t* rowA = vm.ReadView(pa + y * sa, bytes, spareA, d, bytes);
+                               const uint8_t* rowB = vm.ReadView(pb + y * sb, bytes, spareB, d, bytes);
+                               VectorRows::Blend32(level, vm.Bytes(d, bytes), rowA, rowB, bytes, w, w2);
                            }
-                       }
+                       };
+                       // on several cores when no row written is read by another
+                       if (vm.RowsApart(dst, sd, {{pa, sa}, {pb, sb}}, height, bytes))
+                           ParallelRows::For(height, int64_t(width) * height, rows);
+                       else
+                           rows(0, height);
                    });
 
     // Pure Love! (v2.47, MMX, the routine after xorstream): a rectangle of 32-bit pixels moved by a
@@ -105,16 +104,23 @@ void ScnVm::RegisterNativeKernels()
                        uint32_t w00 = uint16_t((16 - fx) * (16 - fy)), w01 = uint16_t(fx * (16 - fy));
                        uint32_t w10 = uint16_t((16 - fx) * fy), w11 = uint16_t(fx * fy);
                        int bytes = width * 4;
-                       openshiina::Bytes spareA, spareB;
-                       for (int y = 0; y < height; y++, dst += sd, src += ss)
-                       {
-                           // the two source rows in place (copied when they share bytes with the row written)
-                           const uint8_t* top = vm.ReadView(src, bytes + 4, spareA, dst, bytes);
-                           const uint8_t* bottom = vm.ReadView(src + ss, bytes + 4, spareB, dst, bytes);
-                           uint8_t* output = vm.Bytes(dst, bytes);
-                           for (int k = 0; k < bytes; k++)
-                               output[k] = uint8_t(uint16_t(top[k] * w00 + top[k + 4] * w01 + bottom[k] * w10 + bottom[k + 4] * w11) >> 8);
-                       }
+                       auto level = Simd::Best();
+                       auto rows = [&](int from, int to) {
+                           openshiina::Bytes spareA, spareB;
+                           for (int y = from; y < to; y++)
+                           {
+                               int d = dst + y * sd, s = src + y * ss;
+                               // the two source rows in place (copied when they share bytes with the row written)
+                               const uint8_t* top = vm.ReadView(s, bytes + 4, spareA, d, bytes);
+                               const uint8_t* bottom = vm.ReadView(s + ss, bytes + 4, spareB, d, bytes);
+                               VectorRows::Shift32(level, vm.Bytes(d, bytes), top, bottom, bytes, w00, w01, w10, w11);
+                           }
+                       };
+                       // on several cores when no row written is read by another (the source rows one further down too)
+                       if (vm.RowsApart(dst, sd, {{src, ss}, {src + ss, ss}}, height, bytes, 4))
+                           ParallelRows::For(height, int64_t(width) * height, rows);
+                       else
+                           rows(0, height);
                    });
 
     // Oreimo START 76388 (Sena 767D4; MMX, 0x16157): copies a rectangle of a 32-bit picture to another
@@ -342,26 +348,26 @@ void ScnVm::RuleAlpha(ScnContext& c, const ScnNativeArgs& a, bool invert)
     uint16_t bias = uint16_t(imin == 0 ? 0 : imin - 1);
     int16_t max = int16_t(imax), min = int16_t(imin);
     int bytes = width * 4;
-    openshiina::Bytes spareS, spareM;
-    for (int y = 0; y < height; y++, dst += sd, ps += ss, pm += sm)
-    {
-        // S's row into the destination row, then its alpha bytes from the mask (the rows in place;
-        // copied when they share bytes with the row written)
-        const uint8_t* rowS = ReadView(ps, bytes, spareS, dst, bytes);
-        const uint8_t* rowM = ReadView(pm, bytes, spareM, dst, bytes);
-        uint8_t* output = Bytes(dst, bytes);
-        std::memmove(output, rowS, size_t(bytes));
-        for (int p = 0; p < bytes; p += 4)
+    auto level = Simd::Best();
+    auto rows = [&](int from, int to) {
+        openshiina::Bytes spareS, spareM;
+        for (int y = from; y < to; y++)
         {
-            int16_t m = int16_t(invert ? 255 - rowM[p + 3] : rowM[p + 3]);
-            bool belowMax = max > m, inside = belowMax && m > min;
-            int s = rowS[p];
-            uint16_t w = inside ? uint16_t(m - bias) : uint16_t(0);
-            int product = int16_t(uint16_t(uint32_t(w) * q)) * s;
-            uint32_t v = uint32_t(product) >> 15;
-            output[p] = uint8_t(v | (belowMax ? 0u : uint32_t(s)));
+            int d = dst + y * sd;
+            // S's row into the destination row, then its alpha bytes from the mask (the rows in place;
+            // copied when they share bytes with the row written)
+            const uint8_t* rowS = ReadView(ps + y * ss, bytes, spareS, d, bytes);
+            const uint8_t* rowM = ReadView(pm + y * sm, bytes, spareM, d, bytes);
+            uint8_t* output = Bytes(d, bytes);
+            std::memmove(output, rowS, size_t(bytes));
+            VectorRows::RuleAlpha(level, output, rowM, bytes, invert, q, bias, max, min);
         }
-    }
+    };
+    // on several cores when no row written is read by another
+    if (RowsApart(dst, sd, {{ps, ss}, {pm, sm}}, height, bytes))
+        ParallelRows::For(height, int64_t(width) * height, rows);
+    else
+        rows(0, height);
 }
 
 void ScnVm::EnlargeMovie(ScnContext& c, const ScnNativeArgs& a)

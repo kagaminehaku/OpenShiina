@@ -21,6 +21,7 @@
 #include "audio/ScnSound.h"
 #include "game/GameData.h"
 #include "game/GameSetup.h"
+#include "game/SchemeDetector.h"
 #include "platform/Files.h"
 #include "scripting/ParallelRows.h"
 #include "scripting/ScnVm.h"
@@ -280,6 +281,15 @@ os_engine* os_create(int32_t version, const os_callbacks* callbacks, const char*
         }
         auto archive = game::GameData::FindArchive(game_folder);
         auto scheme = archive ? archives::FormatManager::Instance()->SchemeForArchive(*archive) : nullptr;
+        // An .exe GameMap does not know (renamed, another version): the scheme that decodes the
+        // archives' files, the first when several do (they differ only where those files do not reach)
+        if (!scheme)
+            for (const auto& candidate : game::SchemeDetector::Detect(game_folder))
+            {
+                scheme = archives::FormatManager::Instance()->GetScheme(candidate.Name);
+                if (scheme)
+                    break;
+            }
         if (!scheme)
             throw std::runtime_error("The game was not recognised.");
 

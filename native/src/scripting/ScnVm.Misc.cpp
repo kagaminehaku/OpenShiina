@@ -185,6 +185,14 @@ void ScnVm::RegisterMisc()
     Register(0x00CE, [](ScnVm& vm, ScnContext& c, const ScnInstruction& i) {
         std::string file = vm.ReadString(vm.Value(c, i.Args[0]));
         vm.FinishLoading();
+        // "Play from here": the scenario put in place of the one asked for (ScnVm.Warp.cpp)
+        if (auto asked = vm.ResolvePath(file); asked && !asked->Save)
+            if (std::string playName; vm.PlayFromScenario(asked->Name, true, playName, vm.m_playLoaded))
+            {
+                vm.LearnScenario(playName, vm.m_playLoaded);
+                vm.Loaded(vm.m_playLoaded);
+                return 0;
+            }
         if (vm.LoadInBackground)
             if (auto p = vm.ResolvePath(file); p && !p->Save && !vm.m_fileCache.count(SjisFold(p->Name))
                                                && vm.m_host.ArchiveFileSize(p->Name))

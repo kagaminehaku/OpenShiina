@@ -124,18 +124,36 @@ players can run either while the move is checked.
 - [ ] The x86 interpreter (X86Cpu, X86Cpu.Sse: about 1,100 lines), for VERIFY_NATIVE,
   routinecheck and routines no game seen yet has (ScnBoot stops on them; the players should
   still run them). X86Jit stays out: no routine of the library needs it.
-- [ ] SchemeDetector.
-- [ ] Warp, Lines, Trace, Diagnostics, HeapReport.
-- [ ] x86 SIMD: SSE2 at least (every x86-64 has it), AVX2 where it pays, beside the NEON code, or
-  one layer for both (the kernels are few: Paint's rows, the sprites' mixing, blend32, shift32,
-  rulealpha, mask byte 0, enlarge32, subpixel32, blur32, scale32, PixelRows).
-- [ ] The timed GPU choice (ChooseGpu) in C++; on the Switch MMX scale32 measured 4 times slower
-  on its GPU than its CPU.
+- [x] SchemeDetector (`native/src/game/SchemeDetector`, 2026-12-02): the same schemes as the C#
+  one for all 167 games of the library; the engine library and scnboot take it when GameMap does
+  not know the .exe.
+- [x] Warp and Lines (`ScnVm.Warp.cpp`, `ScnVm.Lines.cpp`): "Play from here", the line shown (its
+  widths folded as NFKC folds them: full-width Latin, half-width kana). Trace, Diagnostics,
+  HeapReport still to come.
+- [ ] x86 SIMD: one layer for every processor (`scripting/Simd.h`, 2026-12-02): GCC's and Clang's
+  vector types, SSE2 on x86-64, NEON on ARM64, AVX2 chosen when the program starts and the
+  processor has it (`OPENSHIINA_SIMD=plain|sse2|avx2` caps it). Each kernel is written once
+  (`scripting/VectorRows`): blend32, shift32, rulealpha, mask byte 0 (their rows also on several
+  cores when no row written is read by another), enlarge32 (the walk across a row made a table
+  of two source pixels and two weights per column, 2.9 -> 2.2 s in Raillore's split screen).
+  Checked: `kernelcheck` (every build against the plain loop on random rows, byte for byte), and
+  `OPENSHIINA_VERIFY_VECTORS=1`, which does every vector row again the plain way and tells a
+  difference. Also on several cores now: the whole-pixel enlargements (x2, x3, x4: 1.04 -> 0.54 s)
+  and blank s25's clearing (2.8 -> 1.6 s). Still plain: Paint's rows and the sprites' mixing on
+  x86 (NEON on ARM only), subpixel32, blur32, scale32's MMX builds, 0562, 04C4's methods.
+- [x] Where each routine runs, fixed (`GpuPlaces` in ScnVm.Accelerator.cpp) from GpuCheck's measures
+  on the Switch instead of timed: scale32's MMX builds (40.45 against 9.20 ms a 100,000 pixels)
+  and rotatezoom on the CPU always; subpixel32 on the GPU from 2 million pixels, enlarge32 from
+  200,000, scale32's SSE2 build from 100,000 (a run's start costs the CPU's cache flush, 1.6-2.7
+  ms); without a GPU, or after its kernel failed, the CPU.
 
 ### 3. The C++ core's own checks
 
-- [ ] scnrun with ScnBoot's switches: SWEEP, PLAYFROM, PRESS / MOUSE, PROFILE, VERIFY_NATIVE,
-  pictures every n frames; `tests/sweep.ps1` able to run it.
+- [x] `native/tools/scnboot` (2026-12-02): ScnBoot on the C++ core, its arguments, switches
+  (LIST, PLAYFROM, SWEEP and its clicks, PRESS / MOUSE, SAVES, CACHE, STALL, PROFILE, pictures)
+  and output; `tests/sweep.ps1 -Engine cpp` runs it. Oreimo Plus: the same 33 scenarios done,
+  2,842 lines of 2,842, in 10 s. Not there: the "auto" clicks (ClickSeeker), SCNBOOT_MODULE,
+  VERIFY_NATIVE (no x86 interpreter yet).
 - [ ] routinecheck and routinebench on the C++ versions (ScnTools' specs).
 - [ ] A comparison: every game of the library, the same frames from both engines, byte for byte.
 

@@ -4,7 +4,8 @@ param(
     [int]$Parallel = 4,
     [int]$Frames = 30000,
     [string[]]$Only = @(),
-    [string]$Again = ''
+    [string]$Again = '',
+    [ValidateSet('cs', 'cpp')][string]$Engine = 'cs'
 )
 # -Only: those scenarios alone; -Again <summary.tsv of an earlier sweep>: its scenarios that did
 # not end "done" alone (a fix for the ones stuck or stopped, without running the others again)
@@ -13,7 +14,10 @@ param(
 # $Out\logs\<scenario>.txt and $Out\summary.tsv, and prints how the scenarios ended, the lines
 # shown of all, the heap's peak, the scenarios that stopped or left lines, and the slowest frames.
 #
-#   .\tests\sweep.ps1 -Folder "D:\Games\Maki Fes!" [-Out sweep-makifes] [-Parallel 4]
+#   .\tests\sweep.ps1 -Folder "D:\Games\Maki Fes!" [-Out sweep-makifes] [-Parallel 4] [-Engine cpp]
+#
+# -Engine cpp: the C++ core's scnboot (native/tools/scnboot, built with MinGW into native\build-mingw)
+# in place of the C# ScnBoot, with the same switches and output.
 #
 # Build ScnBoot first (Release). A scenario ends "done" when a line of another one shows or every
 # line of it has, "stuck" when no new line shows for 9000 frames (a movie playing is not counted),
@@ -25,8 +29,9 @@ param(
 # Every x86 routine a game runs must have a C# version: when a scenario runs one without
 # ("[no C#]" in its log), the sweep ends with an error listing them, and exit code 3.
 
-$scnboot = Join-Path $PSScriptRoot 'OpenShiina.ScnBoot\bin\Release\net10.0\scnboot.exe'
-if (-not (Test-Path -LiteralPath $scnboot)) { throw "Build ScnBoot first (Release): $scnboot" }
+$scnboot = if ($Engine -eq 'cpp') { Join-Path $PSScriptRoot '..\native\build-mingw\scnboot.exe' }
+           else { Join-Path $PSScriptRoot 'OpenShiina.ScnBoot\bin\Release\net10.0\scnboot.exe' }
+if (-not (Test-Path -LiteralPath $scnboot)) { throw "Build it first (ScnBoot: Release; scnboot: native, MinGW): $scnboot" }
 if (-not $Out) { $Out = 'sweep-' + (Split-Path -Leaf $Folder) }
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
 New-Item -ItemType Directory -Force (Join-Path $Out 'logs') | Out-Null

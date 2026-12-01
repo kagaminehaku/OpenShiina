@@ -1,5 +1,9 @@
 // C# Scripting/ScnVm.cs
 #include "scripting/ScnVm.h"
+#include "scripting/NativeHelpers.h"
+
+#include <climits>
+#include <cstdlib>
 
 #include <algorithm>
 #include <chrono>
@@ -132,6 +136,23 @@ const uint8_t* ScnVm::ReadView(int address, int length, openshiina::Bytes& spare
     return spare.data();
 }
 
+bool ScnVm::RowsApart(int dst, int dstStride, std::initializer_list<std::pair<int, int>> sources, int rows, int rowBytes, int extra) const
+{
+    if (rows <= 0 || rowBytes <= 0)
+        return false;
+    Span64 written = RowsSpan(dst, dstStride, rows, rowBytes);
+    auto whole = [this](Span64 s) { return s.Start >= 0 && s.Length <= INT32_MAX && IsContiguous(int(s.Start), int(s.Length)); };
+    // (rows overlapping one another, a stride under the row: one row's write is another's read)
+    if (std::abs(int64_t(dstStride)) < rowBytes || !whole(written))
+        return false;
+    for (auto [start, stride] : sources)
+    {
+        Span64 read = RowsSpan(start, stride, rows, int64_t(rowBytes) + extra);
+        if (!whole(read) || !Apart(written, read))
+            return false;
+    }
+    return true;
+}
 openshiina::Bytes ScnVm::ReadBytes(int address, int count)
 {
     openshiina::Bytes bytes(size_t(std::max(count, 0)));

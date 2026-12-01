@@ -1,0 +1,29 @@
+// The rows of the pixel routines that are plain arithmetic on each byte, as vectors (Simd.h): the
+// native routines call them a row at a time (with Simd::Best()), tools/kernelcheck each build of
+// them against the plain loop.
+#pragma once
+
+#include <cstdint>
+
+#include "scripting/Simd.h"
+
+namespace openshiina::scripting::VectorRows {
+
+/// blend32 (ScnVm.NativeKernels.cpp): each byte (a * w + b * w2) & 0xFFFF >> 8, a pixel whose first
+/// byte is 0 taking the other's other three bytes. bytes: a multiple of 4.
+void Blend32(Simd::Level level, uint8_t* out, const uint8_t* a, const uint8_t* b, int bytes, uint32_t w, uint32_t w2);
+
+/// shift32: each byte (top[k] w00 + top[k + 4] w01 + bottom[k] w10 + bottom[k + 4] w11) in 16 bits
+/// >> 8; top and bottom have bytes + 4.
+void Shift32(Simd::Level level, uint8_t* out, const uint8_t* top, const uint8_t* bottom, int bytes, uint32_t w00, uint32_t w01, uint32_t w10,
+             uint32_t w11);
+
+/// rulealpha's alpha: the first byte of each pixel of out (S's row, copied there) made from the mask
+/// row's fourth byte (see ScnVm::RuleAlpha).
+void RuleAlpha(Simd::Level level, uint8_t* out, const uint8_t* mask, int bytes, bool invert, uint16_t q, uint16_t bias, int16_t max,
+               int16_t min);
+
+/// "mask byte 0": the first byte of each pixel times (the second byte of mask's pixel + 1), >> 8.
+void MaskByte0(Simd::Level level, uint8_t* row, const uint8_t* mask, int bytes);
+
+} // namespace openshiina::scripting::VectorRows

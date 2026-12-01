@@ -23,6 +23,7 @@
 
 #include "archives/FormatManager.h"
 #include "game/GameData.h"
+#include "game/SchemeDetector.h"
 #include "platform/Files.h"
 #include "platform/GdiFonts.h"
 #include "platform/GdiShapes.h"
@@ -357,11 +358,11 @@ int Run(int argc, std::string* argv)
 {
     if (argc < 4)
     {
-        std::fprintf(stderr, "scnrun <Data folder> <game folder> <frames> [from:to]\n");
+        std::fprintf(stderr, "scnrun <Data folder> <game folder> <frames> [from:to]\nscnrun <Data folder> <game folder> detect\n");
         return 2;
     }
     std::string dataFolder = argv[1], folder = argv[2];
-    int frames = std::stoi(argv[3]);
+    int frames = argv[3] == "detect" ? 0 : std::stoi(argv[3]);
     int hotFrom = 0x7FFFFFFF, hotTo = -1;
     if (argc > 4)
     {
@@ -373,6 +374,13 @@ int Run(int argc, std::string* argv)
     std::setvbuf(stdout, nullptr, _IOFBF, 1 << 16);
 
     archives::FormatManager::SetInstance(std::make_unique<archives::FormatManager>(Files::Combine(dataFolder, "Formats.Json")));
+    // scnrun <Data> <game> detect: the schemes that decode the game's archives (SchemeDetector), best first
+    if (argc > 3 && argv[3] == "detect")
+    {
+        for (const auto& c : game::SchemeDetector::Detect(folder))
+            std::printf("%s\t%d/%d\n", c.Name.c_str(), c.Right, c.Tried);
+        return 0;
+    }
     // RIO.INI: engine version and the first script
     std::string ini;
     if (auto iniPath = game::GameData::EngineIni(folder))

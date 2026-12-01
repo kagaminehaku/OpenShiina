@@ -4,9 +4,10 @@
 //
 // The C# player times the first calls of each routine on both and keeps the faster, as a PC's
 // graphics card may be across PCIe or not much faster; every Switch has the same GPU sharing the
-// CPU's memory, so here a call goes to the GPU when it draws enough pixels to be worth a run
-// (GpuSmallest: below that the run's start and wait cost more than the work), measured once with
-// GpuCheck. Both give the same bytes, so the choice cannot be seen.
+// CPU's memory, so here each routine's place is fixed from GpuCheck's measures (GpuPlaces): some
+// always on the CPU, the others on the GPU from as many pixels as make up for a run's start (the
+// CPU's cache flushed, 1.6-2.7 ms), below that on the CPU. Without a GPU, or when its kernel failed,
+// everything runs on the CPU. Both give the same bytes, so the choice cannot be seen.
 //
 // GpuCheck (the Switch player with sdmc:/OpenShiina/gpu-check) runs every call the GPU can take on
 // both: the GPU's bytes are kept aside (GpuWrite), the CPU's are written as without a GPU, and the
@@ -15,6 +16,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <climits>
 #include <cstring>
 #include <format>
 
@@ -23,6 +25,31 @@ namespace openshiina::scripting {
 namespace {
 
 constexpr int64_t GpuSmallest = 16384;
+
+/// Where each routine runs best, from GpuCheck on the Switch (2026-11-11 / 14, ms a 100,000 pixels
+/// GPU / CPU at handheld clocks): the pixels from which its GPU kernel is worth a run, or none
+/// (always the CPU). The others: GpuSmallest.
+struct GpuPlace
+{
+    const char* Routine;
+    int64_t From;
+};
+constexpr int64_t Never = INT64_MAX;
+constexpr GpuPlace GpuPlaces[] = {
+    {"scale32", Never},                      // the MMX builds: 40.45 / 9.20
+    {"rotatezoom", Never},                   // 1.27 / 0.83
+    {"subpixel32", 2'000'000},               // 0.77 / 0.90: a gain of 0.13 makes up for the flush from 1.5 M
+    {"enlarge32", 200'000},                  // 0.93 / 2.23
+    {"scale32 (SSE2 build)", 100'000},       // 1.12 / 3.50
+};
+
+int64_t GpuFrom(const char* routine)
+{
+    for (const GpuPlace& place : GpuPlaces)
+        if (std::strcmp(place.Routine, routine) == 0)
+            return place.From;
+    return GpuSmallest;
+}
 
 int64_t Now() { return std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
 
@@ -77,7 +104,7 @@ bool ScnVm::UseGpu(const char* routine, int64_t pixels)
         m_gpuStarted = Now();
         return true;
     }
-    return GpuAlways || pixels >= GpuSmallest;
+    return GpuAlways || pixels >= GpuFrom(routine);
 }
 
 void ScnVm::GpuDone(const char* routine)
