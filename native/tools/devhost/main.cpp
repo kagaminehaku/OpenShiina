@@ -377,6 +377,9 @@ bool Put(int sock, std::string& path, int64_t& bytes, std::string& error)
     std::FILE* file = nullptr;
     if (path.empty())
         error = "only a file under sdmc:/OpenShiina is written: " + name;
+    // (a name beyond ASCII written here is one Horizon cannot list or delete again: refused)
+    else if (std::any_of(name.begin(), name.end(), [](char c) { return static_cast<unsigned char>(c) >= 0x80; }))
+        error = "only Latin names are written (the Switch cannot read others back): " + name;
     else if (!Files::CreateDirectories(Files::DirectoryName(path)) || !(file = Files::Open(part, "wb")))
         error = "cannot write " + part + ": " + std::strerror(errno);
     if (!SendInt(sock, file ? 0 : -1) || !file)

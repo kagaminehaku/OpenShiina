@@ -1083,6 +1083,18 @@ void Responder::Handle(const uint8_t* command, size_t size)
         bool ok = true;
         for (auto it = order.rbegin(); it != order.rend(); ++it)
             ok = (IsDirectory(*it) ? rmdir(it->c_str()) : unlink(it->c_str())) == 0 && ok;
+        // A folder that lists empty and still will not go holds what the listing cannot show (names
+        // written in a form Horizon does not read back, as Japanese ones copied in by other tools):
+        // the file system's own recursive delete takes them too
+        if (!ok && IsDirectory(path))
+        {
+            int error = errno;
+            FsFileSystem* fs = fsdevGetDeviceFileSystem("sdmc");
+            Result rc = fs ? fsFsDeleteDirectoryRecursively(fs, path.c_str() + std::strlen("sdmc:")) : Result(1);
+            Trace("  %s would not go (%s); deleted with what it hides: %s", path.c_str() + std::strlen(kRoot), std::strerror(error),
+                  R_SUCCEEDED(rc) ? "yes" : ("no, 2" + std::to_string(R_MODULE(rc)) + "-" + std::to_string(R_DESCRIPTION(rc))).c_str());
+            ok = R_SUCCEEDED(rc);
+        }
         Forget(path);
         m_log("MTP: deleted " + path.substr(std::strlen(kRoot) + 1));
         Respond(ok ? Ok : GeneralError);
@@ -1102,8 +1114,11 @@ void Responder::Handle(const uint8_t* command, size_t size)
         uint16_t format = Read16(info.data() + 4);
         size_t at = 52;
         std::string name = ReadString(info.data(), info.size(), at);
-        if (name.empty() || name == "." || name == ".." || name.find('/') != std::string::npos || name.find('\\') != std::string::npos)
+        // (a name beyond ASCII written here is one Horizon cannot list or delete again: refused)
+        if (name.empty() || name == "." || name == ".." || name.find('/') != std::string::npos || name.find('\\') != std::string::npos
+            || std::any_of(name.begin(), name.end(), [](char c) { return static_cast<unsigned char>(c) >= 0x80; }))
         {
+            Trace("  refused name: %s", name.c_str());
             Respond(InvalidParameter);
             return;
         }
