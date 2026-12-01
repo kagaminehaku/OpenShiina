@@ -140,6 +140,12 @@ The plan, its steps and what each part of the C# engine still lacks in C++: [hyb
   group's source pixels read once into shared memory as floats (29-39 ms a call), the bytes made
   floats without I2F (11.3). What is slow in the shader is still to find (a bench of the routine
   alone, below, would make each try seconds instead of two minutes).
+- [ ] **Switch: scale32's one pass (ScaleRowDirect, 2026-11-30) checked on the console**: built,
+  not run there yet; the pictures of a devrun (sjslow calls the MMX scale32 165 times) against
+  ScnBoot's of the same script.
+- [ ] **Switch: ID's opening (palette8 2x) in place and on several cores**: the C++ version
+  writes each row into a buffer and copies it twice; written straight into the picture and its
+  300 rows shared out with ParallelRows (one frame of the opening a call).
 
 - [ ] iOS player on `OpenShiina.App`.
 - [ ] The games on Linux and macOS (compatibility.md, Platforms), and the flat memory's `mmap`

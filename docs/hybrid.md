@@ -151,8 +151,8 @@ players can run either while the move is checked.
 
 ## Open choices
 
-- The Windows compiler: MinGW UCRT64 (already used here, no Visual Studio on the build PC) or
-  clang / MSVC in CI.
+- ~~The Windows compiler~~: decided, MinGW UCRT64 (GCC, as the Switch's devkitA64 and Linux; g++
+  on the build PC already; linked statically, one DLL). Android's NDK is clang.
 - ~~OpenShiina Tools~~: decided, the tools move too, each when it is next used (above).
 - The GPU mode on PCs: from the start or after the switch (the C++ core on the CPU was faster than
   the C# engine with it in the trial).
