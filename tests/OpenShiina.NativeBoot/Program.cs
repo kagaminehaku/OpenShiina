@@ -6,7 +6,8 @@
 //
 //   nativeboot <game folder> <frames> [picture folder] [every]
 //   NATIVEBOOT_DATA: the folder of Formats.Json and ScnOps (default: the repository's
-//   src/OpenShiina.Core/Data); SCNBOOT_PRESS as ScnBoot's ("frame:key[:frames],...").
+//   src/OpenShiina.Core/Data); SCNBOOT_PRESS ("frame:key[:frames],...") and SCNBOOT_MOUSE
+//   ("frame:x,y[:buttons[:frames]];...") as ScnBoot's.
 using System.Diagnostics;
 using OpenShiina.Formats;
 using OpenShiina.Native;
@@ -45,6 +46,20 @@ var presses = (Environment.GetEnvironmentVariable("SCNBOOT_PRESS") ?? "").Split(
                   Key: p[1].StartsWith("0x", StringComparison.OrdinalIgnoreCase) ? Convert.ToInt32(p[1][2..], 16) : int.Parse(p[1]),
                   Frames: p.Length > 2 ? int.Parse(p[2]) : 3))
     .ToList();
+// SCNBOOT_MOUSE: "frame:x,y[:buttons[:frames]];..." the mouse there from that frame, the buttons
+// (1 left, 2 right, 4 middle) held so many frames (3 by default)
+var mouse = (Environment.GetEnvironmentVariable("SCNBOOT_MOUSE") ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries)
+    .Select(item => item.Split(':'))
+    .Select(p =>
+    {
+        int from = int.Parse(p[0]);
+        var xy = p[1].Split(',');
+        return (From: from, X: int.Parse(xy[0]), Y: int.Parse(xy[1]), Buttons: p.Length > 2 ? int.Parse(p[2]) : 0,
+                To: from + (p.Length > 3 ? int.Parse(p[3]) : 3) - 1);
+    })
+    .OrderBy(m => m.From)
+    .ToList();
+(int Bit, int Down, int Up)[] buttons = [(1, 0x0201, 0x0202), (2, 0x0204, 0x0205), (4, 0x0207, 0x0208)];
 
 using var engine = NativeEngine.Create(data, folder, Path.Combine(Path.GetTempPath(), "openshiina-scnboot"), new Host());
 engine.Set("test", "1");
@@ -60,6 +75,22 @@ for (; frame < frames; frame++)
             engine.Message(0x0100, p.Key, 1);
         if (p.From + p.Frames == frame)
             engine.Message(0x0101, p.Key, unchecked((int)0xC0000001));
+    }
+    // (as ScnBoot: the mouse where the last item that started says, its buttons' messages after the keys')
+    if (mouse.LastOrDefault(m => m.From <= frame) is { From: >= 0 } at && mouse.Count > 0 && mouse[0].From <= frame)
+    {
+        nint point = (at.Y << 16) | (at.X & 0xFFFF);
+        engine.Message(0x0200, 0, point);
+        foreach (var m in mouse)
+            foreach (var (bit, down, up) in buttons)
+            {
+                if ((m.Buttons & bit) == 0)
+                    continue;
+                if (m.From == frame)
+                    engine.Message(down, bit, point);
+                if (m.To + 1 == frame)
+                    engine.Message(up, 0, point);
+            }
     }
     var result = engine.Frame((uint)(frame * 1000L / 60));
     if (result == NativeFrame.Error)

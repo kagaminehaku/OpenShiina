@@ -397,7 +397,9 @@ int32_t os_message(os_engine* engine, uint32_t message, intptr_t wparam, intptr_
         default:
             break;
         }
-        vm.WindowMessage(int(message), w, l);
+        // (the mouse's moves only move it: the C# players pass the scripts its buttons and wheel)
+        if (message != 0x0200)
+            vm.WindowMessage(int(message), w, l);
     }
     catch (const ScnException& e)
     {

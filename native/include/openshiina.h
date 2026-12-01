@@ -88,7 +88,8 @@ OS_API int32_t os_frame(os_engine* engine, uint32_t milliseconds);
 /* A window message as Windows numbers it: keys (WM_KEYDOWN, WM_KEYUP, WM_SYSKEYDOWN), the mouse
  * (WM_MOUSEMOVE, the buttons, WM_MOUSEWHEEL; points in pixels of the game's picture, as lParam
  * holds them), WM_ACTIVATEAPP (wParam 1 in front, 0 behind) and WM_CLOSE. The engine keeps the
- * keys and buttons held and the mouse's place from them. Returns 1, or for WM_CLOSE 1 when the
+ * keys and buttons held and the mouse's place from them (WM_MOUSEMOVE only moves it, as the C#
+ * players never pass it to the scripts). Returns 1, or for WM_CLOSE 1 when the
  * game may close and 0 when its scripts keep it open (they ask first). */
 OS_API int32_t os_message(os_engine* engine, uint32_t message, intptr_t wparam, intptr_t lparam);
 
