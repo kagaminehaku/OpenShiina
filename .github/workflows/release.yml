@@ -7,7 +7,9 @@
 #   OpenShiina-<version>-switch.nro            the Switch player (native/, C++): homebrew, from hbmenu
 #   OpenShiina-<version>-switch.nsp            the same as a title of its own (native/tools/nsp)
 # The version is the tag's (v0.2.0 -> 0.2.0). Run by hand (Actions > Release > Run workflow),
-# it only builds, and the files are kept as the run's artifacts.
+# it only builds, and the files are kept as the run's artifacts. The release's text is
+# .github/release-notes/<tag>.md (v0.8.9.md...), a short summary of what the version adds, fixes
+# and improves, committed before the tag: without it the release is not made.
 #
 # The APK is signed with the keystore in the repository's secrets when there is one:
 #   ANDROID_KEYSTORE_BASE64   the .keystore file, base64
@@ -200,6 +202,15 @@ jobs:
     needs: [windows, linux, android, switch]
     runs-on: ubuntu-latest
     steps:
+      # The release's text: .github/release-notes/<tag>.md, written for it (what was added, fixed,
+      # improved); no file, no release
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github/release-notes
+      - name: Release notes
+        run: |
+          notes=".github/release-notes/${GITHUB_REF_NAME}.md"
+          if [ ! -s "$notes" ]; then echo "::error::$notes is missing: write the release's summary first"; exit 1; fi
       - uses: actions/download-artifact@v4
         with:
           path: dist
@@ -207,4 +218,4 @@ jobs:
       - uses: softprops/action-gh-release@v2
         with:
           files: dist/*
-          generate_release_notes: true
+          body_path: .github/release-notes/${{ github.ref_name }}.md

@@ -55,37 +55,125 @@ public sealed class SkiaFonts : IScnFonts, IDisposable
     private readonly Font m_system;
     private int m_next = 1;
 
-    private sealed class Font(SKFont skia, int ascent, int descent)
+    private sealed class Font(SKFont skia, int ascent, int descent, SKFontStyle style)
     {
         public readonly SKFont Skia = skia;
         public readonly int Ascent = ascent, Descent = descent;
+        // The weight and slant the scripts asked for (the face found may lack them)
+        public readonly SKFontStyle Style = style;
+        // The bold made where the face is lighter than asked for (FakeBold): the outline's stroke width
+        public readonly float Bold = FakeBold(skia, style);
         public readonly Dictionary<int, ScnGlyph> Glyphs = new();
         // for gaiji, made when first needed
         public SKFont? Latin;
+        public float LatinBold;
     }
 
     // Latin faces for the gaiji of translations, in order
     private static readonly string[] s_latinFaces =
         ["Segoe UI", "Arial", "Helvetica Neue", "Helvetica", "Roboto", "Noto Sans", "DejaVu Sans", "Liberation Sans"];
-    private SKTypeface? m_latinFace;
+    // The Latin face of each weight and slant
+    private readonly Dictionary<(int, SKFontStyleSlant), SKTypeface> m_latinFaces = new();
+    // Faces for characters of translations the Latin face lacks (♥, ♪...)
+    private readonly Dictionary<int, SKTypeface?> m_latinFallbacks = new();
 
     /// <inheritdoc/>
     public IReadOnlyDictionary<int, string>? Gaiji { get; set; }
 
-    /// <summary>The Latin font for gaiji drawn with <paramref name="f"/>: its cell height the font's.</summary>
+    /// <summary>
+    /// The bold GDI makes for a face without one, as Skia's own (SkScalerContext's fake bold): the
+    /// outline stroked 1/24 of the size wide at 9 pixels, 1/32 from 36 on; 0 when the face is as
+    /// heavy as asked for. Android's Japanese faces (Noto Sans CJK) have no bold, and the games' bold
+    /// text came out thin, its fill lost in its outline.
+    /// </summary>
+    private static float FakeBold(SKFont font, SKFontStyle wanted)
+    {
+        if (wanted.Weight < 600 || font.Typeface.FontStyle.Weight >= 600)
+            return 0;
+        float size = font.Size, t = Math.Clamp((size - 9) / (36 - 9), 0, 1);
+        return size * (1 / 24f + t * (1 / 32f - 1 / 24f));
+    }
+
+    /// <summary>The Latin font for gaiji drawn with <paramref name="f"/>: its cell height the font's, its weight the one asked for.</summary>
     private SKFont Latin(Font f)
     {
         if (f.Latin != null)
             return f.Latin;
-        var style = f.Skia.Typeface.FontStyle;
-        m_latinFace ??= s_latinFaces.Select(n => Matching(SKFontManager.Default, n, style)).FirstOrDefault(t => t != null)
-            ?? SKFontManager.Default.MatchCharacter(null, style, ["vi"], 'ữ')
-            ?? SKTypeface.Default;
-        var font = new SKFont(m_latinFace, 1) { Edging = f.Skia.Edging, Subpixel = false, Hinting = f.Skia.Hinting };
+        var style = f.Style;
+        if (!m_latinFaces.TryGetValue((style.Weight, style.Slant), out var face))
+            m_latinFaces[(style.Weight, style.Slant)] = face =
+                s_latinFaces.Select(n => Matching(SKFontManager.Default, n, style)).FirstOrDefault(t => t != null)
+                ?? SKFontManager.Default.MatchCharacter(null, style, ["vi"], 'ữ')
+                ?? SKTypeface.Default;
+        var font = new SKFont(face, 1) { Edging = f.Skia.Edging, Subpixel = false, Hinting = f.Skia.Hinting };
         var unit = font.Metrics;
         float cell = Math.Max(0.01f, unit.Descent - unit.Ascent);
         font.Size = Math.Max(1, f.Ascent + f.Descent) / cell;
+        f.LatinBold = FakeBold(font, style);
         return f.Latin = font;
+    }
+
+    /// <summary>
+    /// A translation's character in the Latin font of <paramref name="f"/>, or in a face that has it
+    /// (a symbol as ♥ Roboto lacks: GDI's font linking finds one on Windows); Owned: a font made for it.
+    /// </summary>
+    private (SKFont Font, ushort Glyph, bool Owned) LatinGlyph(Font f, int rune)
+    {
+        var latin = Latin(f);
+        ushort glyph = latin.GetGlyph(rune);
+        if (glyph != 0 || rune < 0x10000 && char.IsWhiteSpace((char)rune))
+            return (latin, glyph, false);
+        // The game's own (Japanese) face first, then those the system finds for symbols, Japanese,
+        // any; only a face that has the character as an outline: Android finds ♥ in its colour
+        // emoji first, which draws nothing here, and has it only in a second "Noto Sans Symbols"
+        // file (its fonts.xml's und-Zsym)
+        if (!m_latinFallbacks.TryGetValue(rune, out var other))
+        {
+            var manager = SKFontManager.Default;
+            var tried = new[] { f.Skia.Typeface }
+                .Concat(new[] { "und-Zsym", "ja", null }.Select(l => manager.MatchCharacter(null, f.Style, l == null ? null : [l], rune)));
+            m_latinFallbacks[rune] = other = tried.FirstOrDefault(t => HasOutline(t, rune)) ?? SystemFontWith(rune);
+        }
+        if (other != null)
+            return (new SKFont(other, latin.Size) { Edging = latin.Edging, Subpixel = false, Hinting = latin.Hinting }, other.GetGlyph(rune), true);
+        return (latin, glyph, false);
+    }
+
+    // The folders of the system's font files (Android, Linux), for a character no face found has
+    private static readonly string[] s_fontFolders = ["/system/fonts", "/usr/share/fonts", "/usr/local/share/fonts"];
+    private List<string>? m_fontFiles;
+
+    /// <summary>
+    /// A face of the system's font files that draws the character, when the font manager offers
+    /// none (each file read once, on the first character missing; the faces kept).
+    /// </summary>
+    private SKTypeface? SystemFontWith(int rune)
+    {
+        m_fontFiles ??= s_fontFolders.Where(Directory.Exists)
+            .SelectMany(d => Directory.EnumerateFiles(d, "*", SearchOption.AllDirectories))
+            .Where(f => Path.GetExtension(f).ToLowerInvariant() is ".ttf" or ".otf" or ".ttc")
+            .Order(StringComparer.Ordinal).ToList();
+        foreach (string file in m_fontFiles)
+            for (int index = 0; index < 16; index++)
+            {
+                var face = SKTypeface.FromFile(file, index);
+                if (face == null)
+                    break;
+                if (HasOutline(face, rune))
+                    return face;
+                face.Dispose();
+            }
+        return null;
+    }
+
+    /// <summary>The face draws the character as an outline (not missing, not a colour bitmap).</summary>
+    private static bool HasOutline(SKTypeface? face, int rune)
+    {
+        if (face == null || face.GetGlyph(rune) is not (> 0 and var glyph))
+            return false;
+        using var font = new SKFont(face, 32);
+        using var path = font.GetGlyphPath(glyph);
+        return path != null && !path.Bounds.IsEmpty;
     }
 
     public SkiaFonts()
@@ -132,7 +220,11 @@ public sealed class SkiaFonts : IScnFonts, IDisposable
 
     private Font Make(in ScnFontRequest r)
     {
-        var style = new SKFontStyle(r.Weight <= 0 ? 400 : r.Weight, (int)SKFontStyleWidth.Normal,
+        // GDI's weights: a family is its regular and bold faces (the light ones are families of their
+        // own names), so below 600 the regular face is drawn, from 600 on the bold one (made when the
+        // family has none). Bitch Gakuen asks for 100: GDI draws it regular, and Android's Roboto,
+        // one face of every weight, drew it thin
+        var style = new SKFontStyle(r.Weight >= 600 ? 700 : 400, (int)SKFontStyleWidth.Normal,
             r.Italic != 0 ? SKFontStyleSlant.Italic : SKFontStyleSlant.Upright);
         var (face, standIn) = Face(r.Face, style);
         var font = new SKFont(face, 1) { Edging = SKFontEdging.Antialias, Subpixel = false, Hinting = SKFontHinting.Normal };
@@ -145,7 +237,7 @@ public sealed class SkiaFonts : IScnFonts, IDisposable
             if (r.Width > 0)
                 font.ScaleX = r.Width / (em * StandInAverageWidth);
             int ascent = (int)Math.Round(em * StandInAscent), cellHeight = (int)Math.Round(em);
-            return new Font(font, ascent, cellHeight - ascent);
+            return new Font(font, ascent, cellHeight - ascent, style);
         }
         var unit = font.Metrics;
         float cell = Math.Max(0.01f, unit.Descent - unit.Ascent);
@@ -153,7 +245,7 @@ public sealed class SkiaFonts : IScnFonts, IDisposable
         if (r.Width > 0 && font.Metrics.AverageCharacterWidth > 0)
             font.ScaleX = r.Width / font.Metrics.AverageCharacterWidth;
         var m = font.Metrics;
-        return new Font(font, (int)Math.Round(-m.Ascent), (int)Math.Round(m.Descent));
+        return new Font(font, (int)Math.Round(-m.Ascent), (int)Math.Round(m.Descent), style);
     }
 
     /// <summary>
@@ -263,8 +355,10 @@ public sealed class SkiaFonts : IScnFonts, IDisposable
         {
             if (gaiji != null && gaiji[i])
             {
-                var latin = Latin(f);
-                width += Advance(latin, latin.GetGlyph(char.ConvertToUtf32(s, i)));
+                var (latin, letter, ownedLatin) = LatinGlyph(f, char.ConvertToUtf32(s, i));
+                width += LatinAdvance(latin, letter, FakeBold(latin, f.Style));
+                if (ownedLatin)
+                    latin.Dispose();
                 continue;
             }
             var (skia, glyph, owned) = GlyphFor(f, s.Substring(i, char.IsSurrogatePair(s, i) ? 2 : 1));
@@ -278,6 +372,10 @@ public sealed class SkiaFonts : IScnFonts, IDisposable
     // GDI advances are whole pixels
     private static int Advance(SKFont font, ushort glyph) => (int)Math.Round(font.GetGlyphWidths([glyph])[0]);
 
+    // A translation's letter made bold is that much wider, as a bold face's are (the Japanese
+    // advances stay MS Gothic's, which the games lay out by)
+    private static int LatinAdvance(SKFont font, ushort glyph, float bold) => (int)Math.Round(font.GetGlyphWidths([glyph])[0] + bold);
+
     public int Ascent(int font) => Get(font).Ascent;
 
     public ScnGlyph Glyph(int font, int code)
@@ -288,14 +386,21 @@ public sealed class SkiaFonts : IScnFonts, IDisposable
         if (Gaiji != null && Gaiji.TryGetValue(code, out var text))
         {
             // a translation's letters (none, one or two) with the Latin font
-            var latin = Latin(f);
-            var letters = text.EnumerateRunes().Select(r => Render(latin, latin.GetGlyph(r.Value))).ToList();
+            var letters = new List<ScnGlyph>();
+            foreach (var rune in text.EnumerateRunes())
+            {
+                var (latin, letter, ownedLatin) = LatinGlyph(f, rune.Value);
+                float bold = FakeBold(latin, f.Style);
+                letters.Add(Render(latin, letter, bold, LatinAdvance(latin, letter, bold)));
+                if (ownedLatin)
+                    latin.Dispose();
+            }
             return f.Glyphs[code] = letters.Count == 1 ? letters[0] : ScnGlyph.Compose(letters);
         }
         var (skia, glyph, owned) = GlyphFor(f, Decode(code));
         try
         {
-            return f.Glyphs[code] = Render(skia, glyph);
+            return f.Glyphs[code] = Render(skia, glyph, owned ? FakeBold(skia, f.Style) : f.Bold);
         }
         finally
         {
@@ -304,18 +409,22 @@ public sealed class SkiaFonts : IScnFonts, IDisposable
         }
     }
 
-    private static ScnGlyph Render(SKFont font, ushort glyph)
+    /// <summary>A glyph's coverage; <paramref name="bold"/>: its outline stroked that wide as well (FakeBold).</summary>
+    private static ScnGlyph Render(SKFont font, ushort glyph, float bold = 0, int? advanceAs = null)
     {
-        short advance = (short)Advance(font, glyph);
+        short advance = (short)(advanceAs ?? Advance(font, glyph));
         using var path = font.GetGlyphPath(glyph);
         var bounds = path?.Bounds ?? SKRect.Empty;
         if (path == null || bounds.IsEmpty)
             return new ScnGlyph(1, 1, 0, 0, advance, 0, 4, new byte[4]);     // a blank glyph: GDI's 1 x 1 box
+        if (bold > 0)
+            bounds.Inflate(bold / 2 + 1, bold / 2 + 1);
         int left = (int)Math.Floor(bounds.Left), top = (int)Math.Floor(bounds.Top);
         int width = (int)Math.Ceiling(bounds.Right) - left, height = (int)Math.Ceiling(bounds.Bottom) - top;
         using var bitmap = new SKBitmap(new SKImageInfo(width, height, SKColorType.Alpha8, SKAlphaType.Premul));
         using (var canvas = new SKCanvas(bitmap))
-        using (var paint = new SKPaint { IsAntialias = true, Color = SKColors.White })
+        using (var paint = new SKPaint { IsAntialias = true, Color = SKColors.White,
+                                         Style = bold > 0 ? SKPaintStyle.StrokeAndFill : SKPaintStyle.Fill, StrokeWidth = bold })
         {
             canvas.Clear(SKColors.Transparent);
             canvas.Translate(-left, -top);

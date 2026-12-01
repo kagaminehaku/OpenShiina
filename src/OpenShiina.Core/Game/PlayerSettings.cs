@@ -84,9 +84,9 @@ public sealed class PlayerSettings
     [JsonConverter(typeof(JsonStringEnumConverter<FramePacing>))]
     public FramePacing FramePacing { get; set; } = FramePacing.Game;
 
-    /// <summary>How the game's picture is scaled to the window (PictureScaling).</summary>
+    /// <summary>How the game's picture is scaled to the window (PictureScaling): FSR 1 sharpened by default, as on the Switch.</summary>
     [JsonConverter(typeof(JsonStringEnumConverter<Scaling>))]
-    public Scaling Scaling { get; set; } = Scaling.Sharp;
+    public Scaling Scaling { get; set; } = Scaling.Fsr;
 
     /// <summary>The language of the players' own screens (Localization.Languages): a code ("en", "vi"...), or empty for the device's.</summary>
     public string Language { get; set; } = "";

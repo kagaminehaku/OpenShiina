@@ -4,8 +4,19 @@ What changed in each release of OpenShiina, the newest first. The downloads are 
 [Releases](https://github.com/kagaminehaku/OpenShiina/releases) page; the state of every game is in
 [docs/compatibility.md](docs/compatibility.md).
 
-## Unreleased
+## 0.8.9 (2026-12-02)
 
+- **Raillore no Ryakudatsusha in Vietnamese, the whole game**: the shared translation now covers
+  all 130 scenarios (25,450 lines) and the 225 names, machine translated, for the Japanese DL
+  release (it was chapters 1 and 2).
+- **Translated text on phones as on a PC**: font weights are GDI's, regular below 600 and bold
+  from it (Bitch Gakuen asks for 100: Android's Roboto, a face of every weight, drew its English
+  thin, the fill lost in the outline), a bold the device lacks (Android's Japanese Noto Sans CJK)
+  made as GDI makes it; the Latin font of translations follows each font's weight, not the first
+  one's, and a character it lacks (♥) comes from the game's Japanese face or another that draws
+  it, not as a box.
+- **FSR 1 (sharpened 8) is the default scaling** on the PC and phones, as on the Switch; saved
+  settings keep their choice.
 - **Translations shared on GitHub** (Windows, Linux, Android): the repository's `translations`
   folder holds translations players made, and the first time a game that has one is played the
   player asks how to play it: the original, the game folder's own translation, or a shared one

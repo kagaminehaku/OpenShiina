@@ -494,7 +494,8 @@ game's own. It is split in two projects:
 - **Scaling** (2026-10-10; Core `Game/PictureScaling.cs`, setting "Scaling" in settings.json).
   At a scale that is not a whole number (x1.77 in a 1684 x 1061 window, x3.6 full screen on 4K)
   nearest-neighbour makes some game pixels one screen pixel wider than others (uneven strokes),
-  bilinear blurs. Sharp (the default): whole game pixels as far as they fit, the rest bilinear.
+  bilinear blurs. Sharp (the default until 0.8.9, when FSR 1 sharpened became it, as on the
+  Switch): whole game pixels as far as they fit, the rest bilinear.
   The Avalonia player (`GamePicture`, its own control drawing with SkiaSharp) runs the "sharp
   bilinear" shader (SkSL: within each game pixel the sampling point is its middle, on its edges
   it slides towards the next one over 1 / scale of a pixel, so only the screen pixels on an edge

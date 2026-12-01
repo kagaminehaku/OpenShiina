@@ -14,7 +14,7 @@ namespace OpenShiina.Game;
 
 public enum Scaling
 {
-    /// <summary>Whole game pixels as far as they fit, the rest bilinear: even and sharp (the default).</summary>
+    /// <summary>Whole game pixels as far as they fit, the rest bilinear: even and sharp.</summary>
     Sharp,
     /// <summary>x2, x3... only, black around: exact.</summary>
     WholeNumbers,
