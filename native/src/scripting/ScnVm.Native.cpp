@@ -50,10 +50,14 @@ void ScnVm::ForgetRoutines()
     m_routines.clear();
 }
 
-void ScnVm::RunX86(ScnContext& c, const ScnNativeArgs&)
+void ScnVm::RunX86(ScnContext& c, const ScnNativeArgs& a)
 {
-    throw Error(c, std::format("Embedded x86 routine at module offset {:05X} (signature {}) needs the x86 interpreter, not ported yet",
-                               m_nativeTarget - c.Base, NativeSignature(m_nativeTarget)));
+    // (its first arguments told: the case its C++ version leaves to the x86 code)
+    std::string args;
+    for (int k = 0; k < 8; k++)
+        args += std::format("{}{:X}", k == 0 ? "" : " ", uint32_t(NativeArg(a, k)));
+    throw Error(c, std::format("Embedded x86 routine at module offset {:05X} (signature {}) needs the x86 interpreter, not ported yet (l[0..7] {})",
+                               m_nativeTarget - c.Base, NativeSignature(m_nativeTarget), args));
 }
 
 // START 75C3D of Oreimo (6A6ED Azu, 5D88B Ero-On!, 75ED7 Homu, 76167 Yuru, 76687 Nyaru, 76647

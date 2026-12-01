@@ -1695,8 +1695,9 @@ void ScnVm::BlankS25(ScnContext& c, const ScnNativeArgs& a, bool clear)
     int dst = NativeArg(a, 0), bytes = NativeArg(a, 1), code = NativeArg(a, 2), stride = NativeArg(a, 3);
     int frameBytes = NativeArg(a, 4), frames = NativeArg(a, 5), w = NativeArg(a, 6), h = NativeArg(a, 7);
     int64_t written = 8 + 4 * int64_t(frames) + int64_t(frameBytes) * (frames - 1) + 0x14 + 4 * int64_t(h) + int64_t(stride) * (h - 1) + 8;
-    // Counts the x86 code would take round 4 billion times, or that write past the bytes cleared
-    if (frames <= 0 || h <= 0 || frameBytes < 0 || stride < 0 || (clear ? bytes < 0 || written > bytes : written > 0x10000000))
+    // Counts the x86 code would take round 4 billion times, or that write past the bytes cleared (without
+    // clearing: more than 1 GB; Sorcery Jokers' A019 blanks an 8752 x 8752 picture, 306 MB)
+    if (frames <= 0 || h <= 0 || frameBytes < 0 || stride < 0 || (clear ? bytes < 0 || written > bytes : written > 0x40000000))
     {
         RunX86(c, a);
         return;
