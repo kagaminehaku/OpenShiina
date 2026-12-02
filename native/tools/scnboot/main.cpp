@@ -12,7 +12,8 @@
 //                                  line of another scenario shows or every line of this one has, or
 //                                  none new for SCNBOOT_SWEEP_STUCK frames (9000; a movie playing is
 //                                  not counted); then the "[sweep]" line
-//   SCNBOOT_SWEEP_RETURN=0 / SCNBOOT_SWEEP_SHUFFLE=1 / SCNBOOT_SWEEP_FROM / SCNBOOT_SWEEP_UNTIL as ScnBoot's
+//   SCNBOOT_SWEEP_RETURN=0 / SCNBOOT_SWEEP_SHUFFLE=1 / SCNBOOT_SWEEP_FROM / SCNBOOT_SWEEP_UNTIL as ScnBoot's;
+//   SCNBOOT_SWEEP_ON=1: on into the scenarios after it (a scene that needs the story before it)
 //   SCNBOOT_PRESS="frame:key[:frames],..."   SCNBOOT_MOUSE="frame:x,y[:buttons[:frames]];..."
 //   SCNBOOT_SAVES=folder (default: the temporary folder's openshiina-scnboot\<game>)
 //   SCNBOOT_CACHE=MB, SCNBOOT_BGLOAD=1, SCNBOOT_AHEAD=0, SCNBOOT_STALL=seconds (60) as ScnBoot's
@@ -781,6 +782,7 @@ int Run(int argc, std::string* argv)
     int64_t slowestMs = 0, heapPeak = 0;
     std::set<std::string> sweepSeen;
     std::string sweepPrefix;
+    bool sweepOn = Env("SCNBOOT_SWEEP_ON") == "1";
     if (std::string playFrom = Env("SCNBOOT_PLAYFROM"); !playFrom.empty() && playFrom.rfind(':') != std::string::npos && playFrom.rfind(':') > 0)
     {
         size_t colon = playFrom.rfind(':');
@@ -821,8 +823,10 @@ int Run(int argc, std::string* argv)
                 return;
             if (Text::FoldCase(id).rfind(sweepPrefix, 0) != 0)
             {
-                if (!sweepEnd)
+                // (SCNBOOT_SWEEP_ON=1: the story goes on into the next scenarios, until the frames run out)
+                if (!sweepEnd && !sweepOn)
                     sweepEnd = "done (next scenario)";
+                sweepLastNew = host.Frame;
                 return;
             }
             sweepLast = id;
@@ -871,7 +875,7 @@ int Run(int argc, std::string* argv)
                     slowestMs = ms;
                     slowestAt = vm.ShownLine.empty() ? std::format("frame {}", frame) : vm.ShownLine;
                 }
-                if (!sweepEnd && sweepTotal > 0 && int(sweepSeen.size()) >= sweepTotal)
+                if (!sweepEnd && !sweepOn && sweepTotal > 0 && int(sweepSeen.size()) >= sweepTotal)
                     sweepEnd = "done (every line)";
                 // A movie playing (an ending of minutes) is not standing still
                 if (vm.MoviePlaying())
