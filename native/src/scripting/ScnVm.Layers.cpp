@@ -5,6 +5,7 @@
 // >> 32. Source alpha 255 or a transparent destination pixel copies the source; BGR runs become opaque.
 #include "scripting/ScnVm.h"
 #include "scripting/ParallelRows.h"
+#include "scripting/VectorRows.h"
 
 #include <algorithm>
 #include <cstring>
@@ -40,18 +41,6 @@ Run ReadRunAt(const uint8_t* row, int address, int o)
     return {code >> 13, count, data};
 }
 
-/// 2^24 / a for each a of Over (its division done once).
-struct Inverses
-{
-    uint32_t Of[256] = {};
-    constexpr Inverses()
-    {
-        for (uint32_t a = 1; a < 256; a++)
-            Of[a] = 0x1000000 / a;
-    }
-};
-constexpr Inverses kInverses;
-
 uint32_t Dword(const uint8_t* p)
 {
     uint32_t v;
@@ -61,27 +50,7 @@ uint32_t Dword(const uint8_t* p)
 
 void PutDword(uint8_t* p, uint32_t v) { std::memcpy(p, &v, 4); }
 
-/// One source pixel (alpha, blue, green, red from the low byte up) over a destination pixel.
-uint32_t Over(uint32_t dst, uint32_t source)
-{
-    uint32_t sa = source & 0xFF;
-    if (sa == 0)
-        return dst;
-    uint32_t da = dst & 0xFF;
-    if (sa == 0xFF || da == 0)
-        return source;
-    uint32_t a = ((0xFE01 - (0xFF - sa) * (0xFF - da)) * 0x10203) >> 24;
-    if (a == 0)
-        return dst & 0xFFFFFF00;
-    uint32_t inverse = kInverses.Of[a], result = a;
-    for (int k = 8; k <= 24; k += 8)
-    {
-        uint32_t s = (source >> k) & 0xFF, d = (dst >> k) & 0xFF;
-        uint32_t sum = s * sa * 0xFF + (0xFF - sa) * da * d;
-        result |= uint32_t(uint64_t(sum) * inverse >> 32) << k;
-    }
-    return result;
-}
+using VectorRows::Over;
 
 } // namespace
 
@@ -249,12 +218,9 @@ void ScnVm::DrawRun32(int method, int n, const uint8_t* source, uint8_t* target)
         break;
     }
     case 4:
-    {
-        // ABGR colours over the target
-        for (size_t i = 0; i < length; i += 4)
-            PutDword(target + i, Over(Dword(target + i), Dword(source + i)));
+        // ABGR colours over the target (several at a time: VectorRows)
+        VectorRows::OverPixels(Simd::Best(), n, source, target);
         break;
-    }
     default:
     {
         // One ABGR colour over the target

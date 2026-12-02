@@ -137,6 +137,18 @@ int main(int argc, char** argv)
                 VectorRows::AlphaPixels(level, n, a.data(), got.data(), t);
                 Report("04C4 alpha pixels", level, run, want, got);
             }
+            // 0562's over: alphas of 0, 255 and others (fill's), whole steps of the fast ones too
+            {
+                int n = bytes / 4;
+                want.assign(c.begin(), c.begin() + n * 4);
+                if (run % 3 == 0)
+                    for (int p = 0; p < n; p++)
+                        a[size_t(p) * 4] = (p / 8) % 3 == 0 ? 0 : (p / 8) % 3 == 1 ? 255 : a[size_t(p) * 4];
+                got = want;
+                VectorRows::OverPixels(Simd::Level::Plain, n, a.data(), want.data());
+                VectorRows::OverPixels(level, n, a.data(), got.data());
+                Report("0562 over", level, run, want, got);
+            }
             // 04C4's one colour at an alpha
             {
                 int n = bytes / 3, alpha = int(Next() % 257);

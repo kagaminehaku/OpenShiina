@@ -98,6 +98,18 @@ void MaskByte0Plain(uint8_t* row, const uint8_t* mask, int bytes)
         row[x] = uint8_t(row[x] * (mask[x + 1] + 1) >> 8);
 }
 
+void OverPixelsPlain(int n, const uint8_t* source, uint8_t* dst)
+{
+    for (int i = 0; i < n; i++, source += 4, dst += 4)
+    {
+        uint32_t s, d;
+        std::memcpy(&s, source, 4);
+        std::memcpy(&d, dst, 4);
+        d = Over(d, s);
+        std::memcpy(dst, &d, 4);
+    }
+}
+
 void BlendByte(uint8_t* at, int source, int alpha)
 {
     int d = *at;
@@ -334,6 +346,38 @@ template <int L>
     return i;
 }
 
+/// OverPixels L / 4 pixels at a time: a source alpha of 0 keeps the pixel, 255 or a clear pixel
+/// takes the source's - nearly all the games' pixels; a step with any pixel to mix is done a pixel
+/// at a time (Over). The pixels done
+template <int L>
+[[gnu::always_inline]] inline int OverPixelsVectors(int n, const uint8_t* source, uint8_t* dst)
+{
+    using U32 = typename Simd::Lanes<L>::U32;
+    constexpr int P = L / 4;
+    int i = 0;
+    for (; i + P <= n; i += P, source += L, dst += L)
+    {
+        U32 s, d;
+        std::memcpy(&s, source, L);
+        std::memcpy(&d, dst, L);
+        U32 sa = s & 0xFFu, da = d & 0xFFu;
+        U32 keep = (U32)(sa == 0u);
+        U32 take = (U32)((sa == 0xFFu) | (da == 0u)) & ~keep;
+        uint32_t mix = 0;
+        for (int k = 0; k < P; k++)
+            mix |= ~(keep[k] | take[k]);
+        if (mix != 0)
+        {
+            for (int k = 0; k < P; k++)
+                d[k] = Over(d[k], s[k]);
+        }
+        else
+            d = (s & take) | (d & ~take);
+        std::memcpy(dst, &d, L);
+    }
+    return i;
+}
+
 /// ColourAlpha 3 L bytes at a time (L pixels; the colour's bytes come round to the same places):
 /// (c a + d (256 - a)) >> 8 on each byte. The pixels done
 template <int L>
@@ -374,6 +418,7 @@ template <int L>
 {
     return AlphaPixelsVectors<32>(n, in, out, table);
 }
+[[gnu::target("avx2")]] int OverPixelsAvx2(int n, const uint8_t* source, uint8_t* dst) { return OverPixelsVectors<32>(n, source, dst); }
 [[gnu::target("avx2")]] int ColourAlphaAvx2(int n, uint8_t* out, uint8_t b, uint8_t g, uint8_t r, int alpha)
 {
     return ColourAlphaVectors<32>(n, out, b, g, r, alpha);
@@ -500,6 +545,78 @@ static void AlphaPixelsRun(Simd::Level level, int n, const uint8_t* in, uint8_t*
 #endif
     (void)level;
     AlphaPixelsPlain(n - done, in + done * 4, out + done * 3, table);
+}
+
+namespace {
+
+/// 2^24 / a for each a of Over (its division done once).
+struct Inverses
+{
+    uint32_t Of[256] = {};
+    constexpr Inverses()
+    {
+        for (uint32_t a = 1; a < 256; a++)
+            Of[a] = 0x1000000 / a;
+    }
+};
+constexpr Inverses kInverses;
+
+} // namespace
+
+uint32_t Over(uint32_t dst, uint32_t source)
+{
+    // FUN_004436F0's blend: a = 255 - (255 - sa)(255 - da)/255 as (0xFE01 - (255 - sa)(255 - da))
+    // * 0x10203 >> 24, each channel (s sa 255 + (255 - sa) da d) * (2^24 / a) >> 32
+    uint32_t sa = source & 0xFF;
+    if (sa == 0)
+        return dst;
+    uint32_t da = dst & 0xFF;
+    if (sa == 0xFF || da == 0)
+        return source;
+    uint32_t a = ((0xFE01 - (0xFF - sa) * (0xFF - da)) * 0x10203) >> 24;
+    if (a == 0)
+        return dst & 0xFFFFFF00;
+    uint32_t inverse = kInverses.Of[a], result = a;
+    for (int k = 8; k <= 24; k += 8)
+    {
+        uint32_t s = (source >> k) & 0xFF, d = (dst >> k) & 0xFF;
+        uint32_t sum = s * sa * 0xFF + (0xFF - sa) * da * d;
+        result |= uint32_t(uint64_t(sum) * inverse >> 32) << k;
+    }
+    return result;
+}
+
+static void OverPixelsRun(Simd::Level level, int n, const uint8_t* source, uint8_t* dst)
+{
+    int done = 0;
+#ifdef OPENSHIINA_AVX2
+    if (level == Simd::Level::Avx2)
+        done = OverPixelsAvx2(n, source, dst);
+    else
+#endif
+#ifdef OPENSHIINA_VECTORS
+        if (level != Simd::Level::Plain)
+        done = OverPixelsVectors<16>(n, source, dst);
+#endif
+    (void)level;
+    OverPixelsPlain(n - done, source + done * 4, dst + done * 4);
+}
+
+void OverPixels(Simd::Level level, int n, const uint8_t* source, uint8_t* dst)
+{
+    std::vector<uint8_t> plain;
+    if (Verify() && level != Simd::Level::Plain)
+        plain.assign(dst, dst + std::max(n, 0) * 4);
+    OverPixelsRun(level, n, source, dst);
+    if (!plain.empty())
+    {
+        OverPixelsRun(Simd::Level::Plain, n, source, plain.data());
+        if (std::memcmp(plain.data(), dst, plain.size()) != 0)
+        {
+            Differs("0562 over", level, n * 4);
+            std::memcpy(dst, plain.data(), plain.size());
+        }
+    }
 }
 
 static void ColourAlphaRun(Simd::Level level, int n, uint8_t* out, uint8_t b, uint8_t g, uint8_t r, int alpha)
