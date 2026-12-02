@@ -432,6 +432,16 @@ void ScnVm::RegisterFiles()
         std::string section = vm.ReadString(vm.Value(c, i.Args[0]));
         std::string key = vm.ReadString(vm.Value(c, i.Args[1]));
         int fallback = vm.Value(c, i.Args[2]);
+        // Raillore's Japanese release makes its picture arena 540 MB when RIO.INI lacks
+        // Opt_RealMemorySize_Free (read as 0), and runs out of it in CHAP3_ACT4_EPI3 ("Cannot Allocate
+        // Memory (F) : 534 + 8"); its later build, The Pillagers of Raillore, makes it 550 MB and plays
+        // through: the Japanese one gets that size
+        if (vm.Game == "Raillore no Ryakudatsusha" && SjisEqualsIgnoreCase(key, "Opt_RealMemorySize_Free")
+            && !vm.IniString(vm.m_iniFile, section, key))
+        {
+            vm.Store(c, i.Args[2], 550);
+            return 0;
+        }
         vm.Store(c, i.Args[2], vm.IniInt(vm.m_iniFile, section, key, fallback));
         return 0;
     });
