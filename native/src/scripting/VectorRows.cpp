@@ -98,6 +98,42 @@ void MaskByte0Plain(uint8_t* row, const uint8_t* mask, int bytes)
         row[x] = uint8_t(row[x] * (mask[x + 1] + 1) >> 8);
 }
 
+void BlendByte(uint8_t* at, int source, int alpha)
+{
+    int d = *at;
+    *at = uint8_t(((source - d) * alpha >> 8) + d);
+}
+
+void AlphaPixelsPlain(int n, const uint8_t* in, uint8_t* out, const uint8_t* table)
+{
+    for (int i = 0; i < n; i++, in += 4, out += 3)
+    {
+        int alpha = table ? table[in[0]] : in[0];
+        if (alpha == 0xFF)
+        {
+            out[0] = in[1];
+            out[1] = in[2];
+            out[2] = in[3];
+        }
+        else if (alpha != 0)
+        {
+            BlendByte(out, in[1], alpha);
+            BlendByte(out + 1, in[2], alpha);
+            BlendByte(out + 2, in[3], alpha);
+        }
+    }
+}
+
+void ColourAlphaPlain(int n, uint8_t* out, uint8_t b, uint8_t g, uint8_t r, int alpha)
+{
+    for (int i = 0; i < n; i++, out += 3)
+    {
+        BlendByte(out, b, alpha);
+        BlendByte(out + 1, g, alpha);
+        BlendByte(out + 2, r, alpha);
+    }
+}
+
 // ---- The same as vectors of L bytes; each returns how many bytes it did (the rest: the plain loop) ----
 
 #ifdef OPENSHIINA_VECTORS
@@ -193,7 +229,155 @@ template <int L>
     return p;
 }
 
+/// v made the colour bytes of each 16-byte part's four (alpha, b, g, r) pixels, then its last 4
+/// bytes of no use; and each pixel's alpha for its three bytes (byte shuffles inside each 16-byte
+/// part: SSSE3's pshufb, AVX2's vpshufb, NEON's tbl; in place, no vector returned)
+template <int L>
+[[gnu::always_inline]] inline void ColourBytes(typename Simd::Lanes<L>::U8& v)
+{
+#if defined(__clang__)
+    if constexpr (L == 16)
+        v = __builtin_shufflevector(v, v, 1, 2, 3, 5, 6, 7, 9, 10, 11, 13, 14, 15, 0, 0, 0, 0);
+    else
+        v = __builtin_shufflevector(v, v, 1, 2, 3, 5, 6, 7, 9, 10, 11, 13, 14, 15, 0, 0, 0, 0, 17, 18, 19, 21, 22, 23, 25, 26, 27, 29, 30, 31, 16,
+                                       16, 16, 16);
+#else
+    using U8 = typename Simd::Lanes<L>::U8;
+    if constexpr (L == 16)
+    {
+        const U8 m = {1, 2, 3, 5, 6, 7, 9, 10, 11, 13, 14, 15, 0, 0, 0, 0};
+        v = __builtin_shuffle(v, m);
+    }
+    else
+    {
+        const U8 m = {1, 2, 3, 5, 6, 7, 9, 10, 11, 13, 14, 15, 0, 0, 0, 0, 17, 18, 19, 21, 22, 23, 25, 26, 27, 29, 30, 31, 16, 16, 16, 16};
+        v = __builtin_shuffle(v, m);
+    }
+#endif
+}
+
+template <int L>
+[[gnu::always_inline]] inline void AlphaBytes(typename Simd::Lanes<L>::U8& v)
+{
+#if defined(__clang__)
+    if constexpr (L == 16)
+        v = __builtin_shufflevector(v, v, 0, 0, 0, 4, 4, 4, 8, 8, 8, 12, 12, 12, 0, 0, 0, 0);
+    else
+        v = __builtin_shufflevector(v, v, 0, 0, 0, 4, 4, 4, 8, 8, 8, 12, 12, 12, 0, 0, 0, 0, 16, 16, 16, 20, 20, 20, 24, 24, 24, 28, 28, 28, 16, 16,
+                                       16, 16);
+#else
+    using U8 = typename Simd::Lanes<L>::U8;
+    if constexpr (L == 16)
+    {
+        const U8 m = {0, 0, 0, 4, 4, 4, 8, 8, 8, 12, 12, 12, 0, 0, 0, 0};
+        v = __builtin_shuffle(v, m);
+    }
+    else
+    {
+        const U8 m = {0, 0, 0, 4, 4, 4, 8, 8, 8, 12, 12, 12, 0, 0, 0, 0, 16, 16, 16, 20, 20, 20, 24, 24, 24, 28, 28, 28, 16, 16, 16, 16};
+        v = __builtin_shuffle(v, m);
+    }
+#endif
+}
+
+/// AlphaPixels L / 4 pixels at a time (the C# player's AlphaPixelsVector): all clear, all opaque,
+/// or (s a + d (256 - a)) >> 8 in 16-bit lanes (the same number as BlendByte's), the opaque ones
+/// copied. Each 16-byte part writes 12 bytes and reads 16 of out: the loop stops while 2 pixels
+/// are left past the step. The pixels done
+template <int L>
+[[gnu::always_inline]] inline int AlphaPixelsVectors(int n, const uint8_t* in, uint8_t* out, const uint8_t* table)
+{
+    using U8 = typename Simd::Lanes<L>::U8;
+    using U32 = typename Simd::Lanes<L>::U32;
+    using Wide = typename Simd::Lanes<L>::Wide16;
+    constexpr int P = L / 4;
+    int i = 0;
+    for (; i + P + 2 <= n; i += P, in += L, out += 3 * P)
+    {
+        U8 v;
+        std::memcpy(&v, in, L);
+        U32 lanes;
+        if (table)
+        {
+            uint32_t alphas[P];
+            for (int k = 0; k < P; k++)
+                alphas[k] = table[in[4 * k]];
+            std::memcpy(&lanes, alphas, L);
+        }
+        else
+            lanes = (U32)v & 0xFFu;
+        uint32_t any = 0, all = 0xFF;
+        for (int k = 0; k < P; k++)
+        {
+            any |= lanes[k];
+            all &= lanes[k];
+        }
+        if (any == 0)
+            continue;
+        U8 colours = v;
+        ColourBytes<L>(colours);
+        if (all != 0xFF)
+        {
+            U8 picture;
+            for (int part = 0; part < L; part += 16)
+                std::memcpy(reinterpret_cast<uint8_t*>(&picture) + part, out + part / 16 * 12, 16);
+            U8 a = (U8)lanes;
+            AlphaBytes<L>(a);
+            Wide wa = __builtin_convertvector(a, Wide);
+            Wide mixed = (__builtin_convertvector(colours, Wide) * wa + __builtin_convertvector(picture, Wide) * (uint16_t(256) - wa)) >> 8;
+            U8 opaque = (U8)(a == 0xFF);
+            colours = (colours & opaque) | (__builtin_convertvector(mixed, U8) & ~opaque);
+        }
+        for (int part = 0; part < L; part += 16)
+            std::memcpy(out + part / 16 * 12, reinterpret_cast<const uint8_t*>(&colours) + part, 12);
+    }
+    return i;
+}
+
+/// ColourAlpha 3 L bytes at a time (L pixels; the colour's bytes come round to the same places):
+/// (c a + d (256 - a)) >> 8 on each byte. The pixels done
+template <int L>
+[[gnu::always_inline]] inline int ColourAlphaVectors(int n, uint8_t* out, uint8_t b, uint8_t g, uint8_t r, int alpha)
+{
+    using U8 = typename Simd::Lanes<L>::U8;
+    using Wide = typename Simd::Lanes<L>::Wide16;
+    uint16_t scaled[3 * L];
+    const uint8_t colour[3] = {b, g, r};
+    for (int q = 0; q < 3 * L; q++)
+        scaled[q] = uint16_t(colour[q % 3] * alpha);
+    Wide k[3];
+    for (int j = 0; j < 3; j++)
+        std::memcpy(&k[j], scaled + j * L, 2 * L);
+    uint16_t rest = uint16_t(256 - alpha);
+    int bytes = n * 3, at = 0;
+    for (; at + 3 * L <= bytes; at += 3 * L)
+        for (int j = 0; j < 3; j++)
+        {
+            U8 p;
+            std::memcpy(&p, out + at + j * L, L);
+            U8 m = __builtin_convertvector((__builtin_convertvector(p, Wide) * rest + k[j]) >> 8, U8);
+            std::memcpy(out + at + j * L, &m, L);
+        }
+    return at / 3;
+}
+
+#if defined(OPENSHIINA_AVX2)
+// (SSE2 alone has no byte shuffle: the 16-byte AlphaPixels takes SSSE3's)
+[[gnu::target("ssse3")]] int AlphaPixelsSsse3(int n, const uint8_t* in, uint8_t* out, const uint8_t* table)
+{
+    return AlphaPixelsVectors<16>(n, in, out, table);
+}
+#endif
+
 #ifdef OPENSHIINA_AVX2
+[[gnu::target("avx2")]] int AlphaPixelsAvx2(int n, const uint8_t* in, uint8_t* out, const uint8_t* table)
+{
+    return AlphaPixelsVectors<32>(n, in, out, table);
+}
+[[gnu::target("avx2")]] int ColourAlphaAvx2(int n, uint8_t* out, uint8_t b, uint8_t g, uint8_t r, int alpha)
+{
+    return ColourAlphaVectors<32>(n, out, b, g, r, alpha);
+}
 [[gnu::target("avx2")]] int Blend32Avx2(uint8_t* out, const uint8_t* a, const uint8_t* b, int bytes, uint32_t w, uint32_t w2)
 {
     return Blend32Vectors<32>(out, a, b, bytes, w, w2);
@@ -296,6 +480,76 @@ static void MaskByte0Run(Simd::Level level, uint8_t* row, const uint8_t* mask, i
 #endif
     (void)level;
     MaskByte0Plain(row + done, mask + done, bytes - done);
+}
+
+static void AlphaPixelsRun(Simd::Level level, int n, const uint8_t* in, uint8_t* out, const uint8_t* table)
+{
+    int done = 0;
+#ifdef OPENSHIINA_AVX2
+    static const bool ssse3 = [] {
+        __builtin_cpu_init();
+        return __builtin_cpu_supports("ssse3") != 0;
+    }();
+    if (level == Simd::Level::Avx2)
+        done = AlphaPixelsAvx2(n, in, out, table);
+    else if (level == Simd::Level::V16 && ssse3)
+        done = AlphaPixelsSsse3(n, in, out, table);
+#elif defined(OPENSHIINA_VECTORS)
+    if (level != Simd::Level::Plain)
+        done = AlphaPixelsVectors<16>(n, in, out, table);
+#endif
+    (void)level;
+    AlphaPixelsPlain(n - done, in + done * 4, out + done * 3, table);
+}
+
+static void ColourAlphaRun(Simd::Level level, int n, uint8_t* out, uint8_t b, uint8_t g, uint8_t r, int alpha)
+{
+    int done = 0;
+#ifdef OPENSHIINA_AVX2
+    if (level == Simd::Level::Avx2)
+        done = ColourAlphaAvx2(n, out, b, g, r, alpha);
+    else
+#endif
+#ifdef OPENSHIINA_VECTORS
+        if (level != Simd::Level::Plain)
+        done = ColourAlphaVectors<16>(n, out, b, g, r, alpha);
+#endif
+    (void)level;
+    ColourAlphaPlain(n - done, out + done * 3, b, g, r, alpha);
+}
+
+void AlphaPixels(Simd::Level level, int n, const uint8_t* in, uint8_t* out, const uint8_t* table)
+{
+    std::vector<uint8_t> plain;
+    if (Verify() && level != Simd::Level::Plain)
+        plain.assign(out, out + std::max(n, 0) * 3);
+    AlphaPixelsRun(level, n, in, out, table);
+    if (!plain.empty())
+    {
+        AlphaPixelsRun(Simd::Level::Plain, n, in, plain.data(), table);
+        if (std::memcmp(plain.data(), out, plain.size()) != 0)
+        {
+            Differs("04C4 alpha pixels", level, n * 3);
+            std::memcpy(out, plain.data(), plain.size());
+        }
+    }
+}
+
+void ColourAlpha(Simd::Level level, int n, uint8_t* out, uint8_t b, uint8_t g, uint8_t r, int alpha)
+{
+    std::vector<uint8_t> plain;
+    if (Verify() && level != Simd::Level::Plain)
+        plain.assign(out, out + std::max(n, 0) * 3);
+    ColourAlphaRun(level, n, out, b, g, r, alpha);
+    if (!plain.empty())
+    {
+        ColourAlphaRun(Simd::Level::Plain, n, plain.data(), b, g, r, alpha);
+        if (std::memcmp(plain.data(), out, plain.size()) != 0)
+        {
+            Differs("04C4 colour alpha", level, n * 3);
+            std::memcpy(out, plain.data(), plain.size());
+        }
+    }
 }
 
 void Blend32(Simd::Level level, uint8_t* out, const uint8_t* a, const uint8_t* b, int bytes, uint32_t w, uint32_t w2)

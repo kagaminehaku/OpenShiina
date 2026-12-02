@@ -10,10 +10,12 @@
 //   0x40000000: blends; 0x20000000: tints; 0x60000000: paints the tint colour through the
 //   sprite's shape (0x442070); 0x08000000: copies the sprite, alpha left out (0x442E8B);
 //   0x04000000: draws the sprite's alpha as grey (0x4431C0)
-// The C# player draws a large frame's rows on all cores and some pixels four at a time with
-// vectors; here they go one at a time for now (the same bytes).
+// A large frame's rows are drawn on all cores; the pixels with an alpha each and the one-colour runs
+// with an alpha, most of the work in the games' pictures, go several at a time: NEON on ARM (here),
+// SSSE3 / AVX2 on x86 (VectorRows), the same bytes.
 #include "scripting/ScnVm.h"
 #include "scripting/ParallelRows.h"
+#include "scripting/VectorRows.h"
 
 #include <algorithm>
 #include <format>
@@ -80,6 +82,7 @@ void Fill24(uint8_t* target, int length, uint8_t b, uint8_t g, uint8_t r)
         std::memmove(target + done, target, size_t(std::min(done, length - done)));
 }
 
+#if defined(__aarch64__)
 /// Method 4 of blend 0x40000000 (the alpha through table) from in (ABGR) to out (BGR), a pixel at a
 /// time: 0xFF copies the colour, else d + ((s - d) a >> 8) (0 leaves the picture).
 void AlphaPixelsTable(int n, const uint8_t* in, uint8_t* out, const uint8_t* table)
@@ -113,7 +116,6 @@ void ColourAlpha(int n, uint8_t* out, uint8_t b, uint8_t g, uint8_t r, int alpha
     }
 }
 
-#if defined(__aarch64__)
 // The two in NEON, eight pixels at a time (vld4 / vld3 part the channels): (s - d) a in 32-bit
 // lanes, shifted as a signed number as the scalar code's int is, so the bytes are the same
 // (ScnVm::CheckVectorLanes compares them on the console)
@@ -165,6 +167,7 @@ void ColourAlphaNeon(int n, uint8_t* out, uint8_t b, uint8_t g, uint8_t r, int a
 /// the colour, 0 leaves the picture, else d + ((s - d) a >> 8)
 void DrawAlphaPixels(int n, const uint8_t* src, int s, uint8_t* row, int d, const uint8_t* table)
 {
+#if defined(__aarch64__)
     if (!table)
     {
         // The same sums with no branch, so the compiler does several pixels at once (NEON):
@@ -183,10 +186,10 @@ void DrawAlphaPixels(int n, const uint8_t* src, int s, uint8_t* row, int d, cons
         }
         return;
     }
-#if defined(__aarch64__)
     AlphaPixelsTableNeon(n, src + s, row + d, table);
 #else
-    AlphaPixelsTable(n, src + s, row + d, table);
+    // (the row never shares bytes with the run: ReadRow copies it then)
+    VectorRows::AlphaPixels(Simd::Best(), n, src + s, row + d, table);
 #endif
 }
 
@@ -831,17 +834,12 @@ void ScnVm::DrawRun(int method, int n, const uint8_t* src, int s, uint8_t* row, 
         DrawAlphaPixels(n, src, s, row, d, nullptr);
         return;
     default:
-    {
-        int a = src[s];
-        uint8_t b = src[s + 1], g = src[s + 2], r = src[s + 3];
-        for (int i = 0; i < n; i++, d += 3)
-        {
-            BlendByte(row, d, b, a);
-            BlendByte(row, d + 1, g, a);
-            BlendByte(row, d + 2, r, a);
-        }
+#if defined(__aarch64__)
+        ColourAlpha(n, row + d, src[s + 1], src[s + 2], src[s + 3], src[s]);
+#else
+        VectorRows::ColourAlpha(Simd::Best(), n, row + d, src[s + 1], src[s + 2], src[s + 3], src[s]);
+#endif
         return;
-    }
     }
 }
 
@@ -927,7 +925,7 @@ void ScnVm::DrawRunAlpha(int method, int n, const uint8_t* src, int s, uint8_t* 
 #if defined(__aarch64__)
         ColourAlphaNeon(n, row + d, src[s + 1], src[s + 2], src[s + 3], alpha);
 #else
-        ColourAlpha(n, row + d, src[s + 1], src[s + 2], src[s + 3], alpha);
+        VectorRows::ColourAlpha(Simd::Best(), n, row + d, src[s + 1], src[s + 2], src[s + 3], alpha);
 #endif
         return;
     }

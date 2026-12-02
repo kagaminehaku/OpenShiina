@@ -117,6 +117,37 @@ int main(int argc, char** argv)
                 VectorRows::MaskByte0(level, got.data(), b.data(), bytes);
                 Report("mask byte 0", level, run, want, got);
             }
+            // 04C4's alpha pixels: a's pixels onto c, with no table or one of 0s, 255s and others;
+            // runs of all clear and all opaque pixels too
+            {
+                int n = bytes / 4;
+                uint8_t table[256];
+                for (auto& t : table)
+                {
+                    uint32_t r = Next();
+                    t = (r & 3) == 0 ? 0 : (r & 3) == 1 ? 255 : uint8_t(r >> 8);
+                }
+                if (run % 7 == 0)
+                    for (int p = 0; p < n; p++)
+                        a[size_t(p) * 4] = (p / 16) % 2 == 0 ? 0 : 255;
+                const uint8_t* t = run % 2 == 0 ? nullptr : table;
+                want.assign(c.begin(), c.begin() + n * 3);
+                got.assign(c.begin(), c.begin() + n * 3);
+                VectorRows::AlphaPixels(Simd::Level::Plain, n, a.data(), want.data(), t);
+                VectorRows::AlphaPixels(level, n, a.data(), got.data(), t);
+                Report("04C4 alpha pixels", level, run, want, got);
+            }
+            // 04C4's one colour at an alpha
+            {
+                int n = bytes / 3, alpha = int(Next() % 257);
+                if (alpha == 256)
+                    alpha = 255;
+                want.assign(c.begin(), c.begin() + n * 3);
+                got.assign(c.begin(), c.begin() + n * 3);
+                VectorRows::ColourAlpha(Simd::Level::Plain, n, want.data(), b[0], b[1], b[2], alpha);
+                VectorRows::ColourAlpha(level, n, got.data(), b[0], b[1], b[2], alpha);
+                Report("04C4 colour alpha", level, run, want, got);
+            }
         }
     }
     std::printf("%d cases: %s\n", cases, s_failed == 0 ? "every byte the same" : (std::to_string(s_failed) + " differed").c_str());

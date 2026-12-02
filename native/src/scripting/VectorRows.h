@@ -26,4 +26,12 @@ void RuleAlpha(Simd::Level level, uint8_t* out, const uint8_t* mask, int bytes, 
 /// "mask byte 0": the first byte of each pixel times (the second byte of mask's pixel + 1), >> 8.
 void MaskByte0(Simd::Level level, uint8_t* row, const uint8_t* mask, int bytes);
 
+/// 04C4's pixels with an alpha each (ScnVm.Sprites.cpp, run method 4): n pixels of in (alpha, b, g,
+/// r) onto out (b, g, r), the alpha through table when there is one: 0xFF copies the colour, 0
+/// leaves the picture, else d + ((s - d) a >> 8).
+void AlphaPixels(Simd::Level level, int n, const uint8_t* in, uint8_t* out, const uint8_t* table);
+
+/// 04C4's one colour at an alpha over n pixels of out (b, g, r; run methods 5 and up): d + ((c - d) a >> 8).
+void ColourAlpha(Simd::Level level, int n, uint8_t* out, uint8_t b, uint8_t g, uint8_t r, int alpha);
+
 } // namespace openshiina::scripting::VectorRows
