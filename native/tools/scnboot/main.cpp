@@ -17,6 +17,7 @@
 //   SCNBOOT_SAVES=folder (default: the temporary folder's openshiina-scnboot\<game>)
 //   SCNBOOT_CACHE=MB, SCNBOOT_BGLOAD=1, SCNBOOT_AHEAD=0, SCNBOOT_STALL=seconds (60) as ScnBoot's
 //   SCNBOOT_DATA=folder of Formats.Json and ScnOps (default: the repository's src/OpenShiina.Core/Data)
+//   SCNBOOT_TRANSLATION=none (the original, whatever the game folder's translation\ holds) or a folder
 //
 // Not here (ScnBoot's alone, the C# engine's tools): the sweep's "auto" clicks (ClickSeeker),
 // SCNBOOT_MODULE, VERIFY_NATIVE (no x86 interpreter in the core yet), the GPU, pokes and dumps.
@@ -480,6 +481,14 @@ public:
 
     std::optional<int64_t> LooseFileSize(const std::string& name) override
     {
+        if (auto other = Translated(name))
+        {
+            if (other->empty())
+                return std::nullopt;
+            std::error_code error;
+            auto size = std::filesystem::file_size(Files::ToPath(*other), error);
+            return error ? std::nullopt : std::optional<int64_t>(int64_t(size));
+        }
         Bytes bytes;
         if (Text::EqualsIgnoreCase(Utf8(name), "RIO.INI"))
             return ReadLooseFile(name, bytes) ? std::optional<int64_t>(int64_t(bytes.size())) : std::nullopt;
@@ -493,6 +502,8 @@ public:
 
     bool ReadLooseFile(const std::string& name, Bytes& data) override
     {
+        if (auto other = Translated(name))
+            return !other->empty() && Files::ReadAll(*other, data);
         auto path = m_data.LooseFile(Utf8(name));
         return path && Files::ReadAll(*path, data);
     }
@@ -519,6 +530,30 @@ private:
     std::vector<Click> m_mouse;
 
     std::string SavePath(const std::string& name) { return Files::Combine(m_saveFolder, Files::FileName(Utf8(name))); }
+
+    // SCNBOOT_TRANSLATION (as ScnBoot's): "none" plays the original whatever the game folder holds,
+    // a folder reads the translation from there (a shared one downloaded); unset: the game folder's own
+    std::string m_translation = Env("SCNBOOT_TRANSLATION");
+
+    /// A file of the game folder's translation\ as SCNBOOT_TRANSLATION has it: none when it is not one
+    /// of those or the setting is unset, an empty path when there is none to read.
+    std::optional<std::string> Translated(const std::string& name) const
+    {
+        if (m_translation.empty())
+            return std::nullopt;
+        std::string utf8 = Utf8(name);
+        constexpr std::string_view prefix = "translation";
+        if (utf8.size() <= prefix.size() + 1 || !Text::EqualsIgnoreCase(utf8.substr(0, prefix.size()), prefix)
+            || (utf8[prefix.size()] != '\\' && utf8[prefix.size()] != '/'))
+            return std::nullopt;
+        if (m_translation == "none")
+            return std::string();
+        std::string rest = utf8.substr(prefix.size() + 1);
+        for (char& c : rest)
+            if (c == '\\')
+                c = '/';
+        return Files::Combine(m_translation, rest);
+    }
 
     game::GameData& m_data;
     std::string m_saveFolder;

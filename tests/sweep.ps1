@@ -5,7 +5,8 @@ param(
     [int]$Frames = 30000,
     [string[]]$Only = @(),
     [string]$Again = '',
-    [ValidateSet('cs', 'cpp')][string]$Engine = 'cs'
+    [ValidateSet('cs', 'cpp')][string]$Engine = 'cs',
+    [string]$Translation = 'none'
 )
 # -Only: those scenarios alone; -Again <summary.tsv of an earlier sweep>: its scenarios that did
 # not end "done" alone (a fix for the ones stuck or stopped, without running the others again)
@@ -18,6 +19,9 @@ param(
 #
 # -Engine cpp: the C++ core's scnboot (native/tools/scnboot, built with MinGW into native\build-mingw)
 # in place of the C# ScnBoot, with the same switches and output.
+# -Translation: the scenarios as they shipped by default ('none': a translation\ in the game folder
+# left aside, so that every sweep of a game plays the same text); 'game' plays the game folder's
+# own translation, a folder another one (a shared translation downloaded).
 #
 # Build ScnBoot first (Release). A scenario ends "done" when a line of another one shows or every
 # line of it has, "stuck" when no new line shows for 9000 frames (a movie playing is not counted),
@@ -47,6 +51,7 @@ if ($Only.Count -gt 0) { $list = @($list | Where-Object { $Only -contains $_ }) 
 # (a game whose story is in its SCN modules has no scenario with message lines: nothing to sweep)
 if (@($list | Where-Object { $_ }).Count -eq 0) { "0 scenarios: no scenario with message lines (a story in SCN modules?)"; return }
 $env:SCNBOOT_SWEEP = '1'; $env:SCNBOOT_CACHE = '256'; $env:SCNBOOT_STALL = '30'
+if ($Translation -eq 'game') { Remove-Item Env:SCNBOOT_TRANSLATION -ErrorAction SilentlyContinue } else { $env:SCNBOOT_TRANSLATION = $Translation }
 
 $seconds = @{}
 $clock = [Diagnostics.Stopwatch]::StartNew()

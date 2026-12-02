@@ -291,7 +291,15 @@ bool GameData::Read(const std::string& path, Bytes& data, std::initializer_list<
     auto found = Find(path, extensions);
     if (!found)
         return false;
-    data = WarcOpener::OpenEntry(*found->Archive, *found->Entry);
+    // (an entry that does not unpack names itself)
+    try
+    {
+        data = WarcOpener::OpenEntry(*found->Archive, *found->Entry);
+    }
+    catch (const InvalidDataError& e)
+    {
+        throw InvalidDataError(path + " (" + found->Entry->Name + "): " + e.what());
+    }
     return true;
 }
 
