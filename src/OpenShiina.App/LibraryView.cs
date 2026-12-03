@@ -67,6 +67,7 @@ public sealed partial class LibraryView : UserControl
     private List<LibraryGame> m_games = [];
     private string? m_chosen;
     private readonly Dictionary<string, Button> m_tileOf = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, bool> m_available = new(StringComparer.Ordinal);
     // The sizes measured this run: the game's folder and its saves
     private readonly Dictionary<string, (long Game, long Saves)> m_sizes = new(StringComparer.Ordinal);
     private bool m_compact = PlayerPlatform.Touch;
@@ -115,16 +116,23 @@ public sealed partial class LibraryView : UserControl
             settings.Save();
             ShowTiles();
         };
-        // Ctrl+F from the whole window (nothing may have the focus yet), while the library shows
+        // Ctrl+F from the whole window (nothing may have the focus yet), while the library shows;
+        // also re-check game folder availability when returning to the window (e.g. a drive mounted after start)
         AttachedToVisualTree += (_, _) =>
         {
             m_window = TopLevel.GetTopLevel(this);
             m_window?.AddHandler(KeyDownEvent, FindKey);
+            if (m_window is Window window)
+                window.Activated += OnWindowActivated;
+            PlayerPlatform.ActiveChanged += OnActiveChanged;
             LookOnline();
         };
         DetachedFromVisualTree += (_, _) =>
         {
             m_window?.RemoveHandler(KeyDownEvent, FindKey);
+            if (m_window is Window window)
+                window.Activated -= OnWindowActivated;
+            PlayerPlatform.ActiveChanged -= OnActiveChanged;
             m_window = null;
         };
 
@@ -226,14 +234,35 @@ public sealed partial class LibraryView : UserControl
         }
     }
 
+    private void OnWindowActivated(object? sender, EventArgs e) => CheckAvailability();
+
+    private void OnActiveChanged(bool active)
+    {
+        if (active)
+            Dispatcher.UIThread.Post(CheckAvailability);
+    }
+
+    /// <summary>Refreshes the library when any game's folder appeared or disappeared (a drive mounted or unmounted).</summary>
+    private void CheckAvailability()
+    {
+        if (m_page.Content != m_home || !IsEffectivelyVisible)
+            return;
+        if (m_games.Any(g => m_available.TryGetValue(g.Folder, out bool was) && was != g.Available))
+            Refresh();
+    }
+
     /// <summary>The library again (after a game, a change of theme), the same game chosen when it is still there.</summary>
     public void Refresh()
     {
         m_games = GameLibrary.Load();
         m_tiles.Children.Clear();
         m_tileOf.Clear();
+        m_available.Clear();
         foreach (var game in m_games)
+        {
+            m_available[game.Folder] = game.Available;
             m_tileOf[game.Folder] = Tile(game);
+        }
         m_empty.IsVisible = m_games.Count == 0;
         Choose(m_games.FirstOrDefault(g => g.Folder == m_chosen) ?? m_games.FirstOrDefault());
         ShowTiles();
@@ -419,7 +448,11 @@ public sealed partial class LibraryView : UserControl
         if (game.Available)
             Play?.Invoke(game.Folder);
         else
+        {
+            if (m_available.TryGetValue(game.Folder, out bool was) && was)
+                Refresh();
             Message = string.Format(Strings.FolderGoneMessage, game.Name, game.Folder);
+        }
     }
 
     private MenuFlyout Menu(LibraryGame game)
@@ -720,7 +753,7 @@ public sealed partial class LibraryView : UserControl
                 }.Use(TextBlock.ForegroundProperty, PlayerTheme.Keys.HighlightText),
             }.Use(Border.BackgroundProperty, PlayerTheme.Keys.SurfaceHigh),
         };
-        var task = GameIcons.Of(game.Exe);
+        var task = GameIcons.Of(game.Available ? game.Exe : null);
         if (task.IsCompletedSuccessfully)
             Show(task.Result);
         else
