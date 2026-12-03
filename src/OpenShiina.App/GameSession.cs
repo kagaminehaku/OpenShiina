@@ -148,6 +148,10 @@ public sealed class GameSession : IDisposable
         private readonly GameSession m_session;
         private NativeEngine? m_engine;
         private IDisposable? m_output;
+        // The game's text in the player's fonts, as the C# interpreter draws it on every platform
+        private readonly SkiaFonts m_fonts = new();
+
+        public IScnFonts? Fonts => m_fonts;
 
         public NativeGameThread Thread { get; private set; } = null!;
 
@@ -168,8 +172,7 @@ public sealed class GameSession : IDisposable
                 native.m_engine = engine;
                 // The translation chosen for the game (GameData.TranslationFolder): null its own, "" none
                 engine.Set("translation", session.Data.TranslationFolder switch { null => "", "" => "none", var folder => folder });
-                native.Thread = new NativeGameThread(engine, session.Input, session.Width, session.Height, session.Setup.SaveFolder,
-                                                     session.Setup.Settings.FramePacing);
+                native.Thread = new NativeGameThread(engine, session.Input, session.Setup, session.Data.SchemeName);
                 native.m_output = PlayerPlatform.StartSound(new Mix(engine));
                 NativeProblem = null;
                 return native;
@@ -219,7 +222,19 @@ public sealed class GameSession : IDisposable
 
         public void ShowPointer(bool shown) => Dispatcher.UIThread.Post(() => m_session.m_window.ShowPointer(shown));
 
-        public void Log(string line) => Debug.WriteLine(line);
+        /// <summary>The engine's log lines (script errors passed over, message boxes, a callback's error): engine.log in the save folder.</summary>
+        public void Log(string line)
+        {
+            Debug.WriteLine(line);
+            try
+            {
+                File.AppendAllText(Path.Combine(m_session.Setup.SaveFolder, "engine.log"), $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} {line}{Environment.NewLine}");
+            }
+            catch (IOException)
+            {
+                // Only for finding problems
+            }
+        }
 
         public void Dispose()
         {
@@ -233,6 +248,7 @@ public sealed class GameSession : IDisposable
             {
                 m_engine?.Dispose();
                 m_engine = null;
+                m_fonts.Dispose();
             }
         }
 

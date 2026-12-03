@@ -66,12 +66,95 @@ private:
     int m_next = 1;
 };
 
+/// The player's fonts behind the font callbacks (os_callbacks.font_*): the scripts' GDI calls passed
+/// on as they come, the gaiji of a translation sent again whenever there are more of them.
+class CallbackFonts final : public IScnFonts
+{
+public:
+    explicit CallbackFonts(const os_callbacks& callbacks) : m_callbacks(callbacks) {}
+
+    /// The callbacks give every font call this needs.
+    static bool Complete(const os_callbacks& c)
+    {
+        return c.font_create && c.font_delete && c.font_extent && c.font_ascent && c.font_glyph;
+    }
+
+    int CreateFont(const ScnFontRequest& r) override
+    {
+        std::string face = Text::Cp932ToUtf8(r.Face);
+        os_font_request request{r.Height, r.Width, r.Escapement, r.Orientation, r.Weight, r.Italic, r.Underline, r.StrikeOut, r.CharSet,
+                                r.Quality, r.PitchAndFamily, face.c_str()};
+        return m_callbacks.font_create(m_callbacks.user, &request);
+    }
+
+    void DeleteFont(int font) override { m_callbacks.font_delete(m_callbacks.user, font); }
+
+    std::pair<int, int> TextExtent(int font, const uint8_t* text, size_t length) override
+    {
+        SendGaiji();
+        int32_t width = 0, height = 0;
+        m_callbacks.font_extent(m_callbacks.user, font, text, int32_t(length), &width, &height);
+        return {width, height};
+    }
+
+    int Ascent(int font) override { return m_callbacks.font_ascent(m_callbacks.user, font); }
+
+    ScnGlyph Glyph(int font, int code) override
+    {
+        SendGaiji();
+        os_glyph metrics{};
+        ScnGlyph glyph;
+        int32_t size = m_callbacks.font_glyph(m_callbacks.user, font, code, &metrics, glyph.Bits.data(), int32_t(glyph.Bits.size()));
+        if (size > int32_t(glyph.Bits.size()))
+        {
+            glyph.Bits.assign(size_t(size), 0);
+            size = m_callbacks.font_glyph(m_callbacks.user, font, code, &metrics, glyph.Bits.data(), size);
+        }
+        glyph.Bits.resize(size_t(std::max(size, 0)));
+        glyph.BlackBoxX = metrics.black_box_x;
+        glyph.BlackBoxY = metrics.black_box_y;
+        glyph.OriginX = metrics.origin_x;
+        glyph.OriginY = metrics.origin_y;
+        glyph.CellIncX = int16_t(metrics.cell_inc_x);
+        glyph.CellIncY = int16_t(metrics.cell_inc_y);
+        glyph.Pitch = metrics.pitch;
+        return glyph;
+    }
+
+    int AddMemoryFonts(const uint8_t* data, size_t length) override
+    {
+        return m_callbacks.font_add_memory ? m_callbacks.font_add_memory(m_callbacks.user, data, int32_t(length)) : 0;
+    }
+
+private:
+    // (the map only grows as a translation's scenarios are read)
+    void SendGaiji()
+    {
+        if (!m_callbacks.font_gaiji || Gaiji == nullptr || Gaiji->size() == m_gaijiSent)
+            return;
+        std::vector<int32_t> codes;
+        std::vector<const char*> texts;
+        for (const auto& [code, text] : *Gaiji)
+        {
+            codes.push_back(code);
+            texts.push_back(text.c_str());
+        }
+        m_callbacks.font_gaiji(m_callbacks.user, int32_t(codes.size()), codes.data(), texts.data());
+        m_gaijiSent = Gaiji->size();
+    }
+
+    os_callbacks m_callbacks;
+    size_t m_gaijiSent = 0;
+};
+
 class EngineHost final : public IScnHost
 {
 public:
     EngineHost(game::GameData& data, std::string saves, const os_callbacks& callbacks)
         : m_data(data), m_saves(std::move(saves)), m_callbacks(callbacks), m_sound(m_mixer), m_music(m_mixer)
     {
+        if (CallbackFonts::Complete(callbacks))
+            m_playerFonts = std::make_unique<CallbackFonts>(callbacks);
     }
 
     /// The clock of the frame being run (os_frame's).
@@ -189,8 +272,11 @@ public:
         return (type & 0xF) == 4 || (type & 0xF) == 3 ? 6 : 1;    // yes / OK
     }
 
+    // The player's fonts when it gives them; else GDI's on Windows, none elsewhere
 #ifdef _WIN32
-    IScnFonts* Fonts() override { return &m_fonts; }
+    IScnFonts* Fonts() override { return m_playerFonts ? static_cast<IScnFonts*>(m_playerFonts.get()) : &m_fonts; }
+#else
+    IScnFonts* Fonts() override { return m_playerFonts.get(); }
 #endif
     IScnShapes* Shapes() override { return &m_shapes; }
     IScnSound* Sound() override { return Test ? nullptr : &m_sound; }
@@ -246,6 +332,7 @@ private:
     game::GameData& m_data;
     std::string m_saves;
     os_callbacks m_callbacks;
+    std::unique_ptr<CallbackFonts> m_playerFonts;
 #ifdef _WIN32
     platform::GdiFonts m_fonts;
     platform::GdiShapes m_shapes;

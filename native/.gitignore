@@ -2,3 +2,5 @@ build/
 build-switch/
 build-dev/
 build-mingw*/
+build-android/
+build-linux/

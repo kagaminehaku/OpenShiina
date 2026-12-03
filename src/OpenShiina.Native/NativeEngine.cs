@@ -1,5 +1,6 @@
-using System.Runtime.InteropServices;
+﻿using System.Runtime.InteropServices;
 using System.Text;
+using OpenShiina.Scripting;
 
 namespace OpenShiina.Native;
 
@@ -26,6 +27,12 @@ public interface INativeEngineHost
 
     /// <summary>SetCursor: the mouse pointer shown over the game, or hidden.</summary>
     void ShowPointer(bool shown) { }
+
+    /// <summary>
+    /// The fonts the game's text is drawn with (the player's, as the C# interpreter's): null leaves
+    /// it to the library (GDI on Windows, no text elsewhere). Called on the engine's thread.
+    /// </summary>
+    IScnFonts? Fonts => null;
 }
 
 /// <summary>What <see cref="NativeEngine.Frame"/> gives.</summary>
@@ -81,6 +88,16 @@ public sealed unsafe class NativeEngine : IDisposable
             SetMouse = &OnSetMouse,
             ShowPointer = &OnShowPointer,
         };
+        if (host?.Fonts != null)
+        {
+            callbacks.FontCreate = &OnFontCreate;
+            callbacks.FontDelete = &OnFontDelete;
+            callbacks.FontExtent = &OnFontExtent;
+            callbacks.FontAscent = &OnFontAscent;
+            callbacks.FontGlyph = &OnFontGlyph;
+            callbacks.FontAddMemory = &OnFontAddMemory;
+            callbacks.FontGaiji = &OnFontGaiji;
+        }
         byte* error = stackalloc byte[1024];
         error[0] = 0;
         nint engine;
@@ -202,6 +219,86 @@ public sealed unsafe class NativeEngine : IDisposable
 
     [UnmanagedCallersOnly]
     private static void OnShowPointer(nint user, int shown) => Guard(user, h => h.ShowPointer(shown != 0));
+
+    // ---- The player's fonts (os_callbacks.font_*), on the engine's thread ----
+
+    private static IScnFonts FontsOf(nint user) => HostOf(user).Fonts!;
+
+    [UnmanagedCallersOnly]
+    private static int OnFontCreate(nint user, EngineApi.FontRequest* r)
+    {
+        var request = new ScnFontRequest(r->Height, r->Width, r->Escapement, r->Orientation, r->Weight, r->Italic, r->Underline, r->StrikeOut, r->CharSet,
+                                         r->Quality, r->PitchAndFamily, Text(r->Face));
+        int font = 0;
+        Guard(user, _ => font = FontsOf(user).CreateFont(request));
+        return font;
+    }
+
+    [UnmanagedCallersOnly]
+    private static void OnFontDelete(nint user, int font) => Guard(user, _ => FontsOf(user).DeleteFont(font));
+
+    [UnmanagedCallersOnly]
+    private static void OnFontExtent(nint user, int font, byte* text, int length, int* width, int* height)
+    {
+        var bytes = new ReadOnlySpan<byte>(text, Math.Max(length, 0)).ToArray();
+        (int W, int H) size = (0, 0);
+        Guard(user, _ => size = FontsOf(user).TextExtent(font, bytes));
+        *width = size.W;
+        *height = size.H;
+    }
+
+    [UnmanagedCallersOnly]
+    private static int OnFontAscent(nint user, int font)
+    {
+        int ascent = 0;
+        Guard(user, _ => ascent = FontsOf(user).Ascent(font));
+        return ascent;
+    }
+
+    // The last glyph made: the engine asks again, with room, when its bits did not fit
+    [ThreadStatic]
+    private static (nint User, int Font, int Code, ScnGlyph Glyph)? t_lastGlyph;
+
+    [UnmanagedCallersOnly]
+    private static int OnFontGlyph(nint user, int font, int code, EngineApi.Glyph* metrics, byte* bits, int size)
+    {
+        ScnGlyph? glyph = t_lastGlyph is { } last && last.User == user && last.Font == font && last.Code == code ? last.Glyph : null;
+        if (glyph == null)
+        {
+            Guard(user, _ => glyph = FontsOf(user).Glyph(font, code));
+            glyph ??= ScnGlyph.Blank(0);
+            t_lastGlyph = (user, font, code, glyph);
+        }
+        *metrics = new EngineApi.Glyph
+        {
+            BlackBoxX = glyph.BlackBoxX, BlackBoxY = glyph.BlackBoxY, OriginX = glyph.OriginX, OriginY = glyph.OriginY,
+            CellIncX = glyph.CellIncX, CellIncY = glyph.CellIncY, Pitch = glyph.Pitch,
+        };
+        if (glyph.Bits.Length <= size)
+        {
+            glyph.Bits.CopyTo(new Span<byte>(bits, size));
+            t_lastGlyph = null;
+        }
+        return glyph.Bits.Length;
+    }
+
+    [UnmanagedCallersOnly]
+    private static int OnFontAddMemory(nint user, byte* data, int size)
+    {
+        var file = new ReadOnlySpan<byte>(data, Math.Max(size, 0)).ToArray();
+        int added = 0;
+        Guard(user, _ => added = FontsOf(user).AddMemoryFonts(file));
+        return added;
+    }
+
+    [UnmanagedCallersOnly]
+    private static void OnFontGaiji(nint user, int count, int* codes, byte** texts)
+    {
+        var map = new Dictionary<int, string>(Math.Max(count, 0));
+        for (int i = 0; i < count; i++)
+            map[codes[i]] = Text(texts[i]);
+        Guard(user, _ => FontsOf(user).Gaiji = map);
+    }
 }
 
 /// <summary>The engine's handle: os_destroy when released, then the player's host let go.</summary>

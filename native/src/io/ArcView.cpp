@@ -82,10 +82,11 @@ uint8_t ArcView::ReadByte(int64_t offset)
 
 uint32_t ArcView::ReadUInt32(int64_t offset)
 {
-    uint8_t b[4];
-    if (Read(offset, b, 4) != 4)
+    // Through the window (as Read takes 4 bytes; GCC saw Read's large reads into these 4 bytes)
+    Ensure(offset, 4);
+    if (offset < m_windowOffset || offset + 4 > m_windowOffset + int64_t(m_window.size()))
         throw InvalidDataError("Read past the end of " + m_name);
-    return LittleEndian::ToUInt32(b);
+    return LittleEndian::ToUInt32(&m_window[size_t(offset - m_windowOffset)]);
 }
 
 uint32_t ArcView::Read(int64_t offset, uint8_t* buffer, uint32_t count)

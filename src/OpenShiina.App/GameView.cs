@@ -402,8 +402,10 @@ public sealed partial class GameView : UserControl, IGameWindow
     }
 
     /// <summary>The player may read the games' folders (Android asks the user once); else it says so.</summary>
-    private async Task<bool> FileAccessAsync()
+    private async Task<bool> FileAccessAsync(string? folder = null)
     {
+        if (folder != null && PlayerPlatform.OwnFolder(folder))
+            return true;
         try
         {
             if (await PlayerPlatform.EnsureFileAccessAsync())
@@ -423,7 +425,7 @@ public sealed partial class GameView : UserControl, IGameWindow
     /// </summary>
     public async Task<string?> OpenAsync(string folder, EncryptionScheme? scheme = null)
     {
-        if (!await FileAccessAsync())
+        if (!await FileAccessAsync(folder))
             return m_library.Message;
         m_library.Message = Strings.OpeningGame;
         try

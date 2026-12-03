@@ -1,4 +1,4 @@
-// What differs between the platforms the player runs on, set by each head before the view is
+﻿// What differs between the platforms the player runs on, set by each head before the view is
 // made: the desktop (OpenShiina.Desktop) keeps the defaults - SDL3 for sound and joysticks, folders
 // as the picker gives them - and Android (OpenShiina.Android) plays the sound with AudioTrack, asks
 // for access to the files, turns the picker's document URIs into paths and wants the touch controls.
@@ -38,6 +38,9 @@ public static class PlayerPlatform
     /// not yet - the player then says so and the user tries again.
     /// </summary>
     public static Func<Task<bool>> EnsureFileAccessAsync { get; set; } = () => Task.FromResult(true);
+
+    /// <summary>A folder the player reads without asking (Android: the app's own storage, test games copied there).</summary>
+    public static Func<string, bool> OwnFolder { get; set; } = _ => false;
 
     /// <summary>
     /// Shows a folder in the platform's own file app (Android's Files), false when it cannot (the

@@ -1,4 +1,4 @@
-// The Android application: before Avalonia starts, the schemes (Formats.Json) are
+﻿// The Android application: before Avalonia starts, the schemes (Formats.Json) are
 // copied out of the package to the app's folder, where FormatManager reads them; the player's own
 // folder (library.json, saves, logs) is OpenShiina on the device's storage once the player may
 // write there, else the app's folder on it (Android/data/com.kagaminehaku.openshiina/files;
@@ -41,6 +41,9 @@ public sealed class MainApplication : AvaloniaAndroidApplication<OpenShiinaAppli
         PlayerPlatform.OpenJoystick = () => null;
         PlayerPlatform.FolderPath = AndroidStorage.FolderPath;
         PlayerPlatform.EnsureFileAccessAsync = AndroidStorage.EnsureFileAccessAsync;
+        // (the app's own storage needs no permission: a game copied there plays without all files access)
+        string? own = GetExternalFilesDir(null)?.AbsolutePath;
+        PlayerPlatform.OwnFolder = folder => own != null && Path.GetFullPath(folder).StartsWith(own + "/", StringComparison.Ordinal);
         PlayerPlatform.OpenFolder = AndroidStorage.OpenFolder;
         PlayerPlatform.MeteredNetwork = AndroidUpdates.MeteredNetwork;
         PlayerPlatform.InstallPackage = AndroidUpdates.InstallPackage;

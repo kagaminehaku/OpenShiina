@@ -32,6 +32,20 @@ extern "C" {
 
 typedef struct os_engine os_engine;
 
+/* CreateFontA's arguments; the face's name in UTF-8. */
+typedef struct os_font_request
+{
+    int32_t height, width, escapement, orientation, weight;
+    int32_t italic, underline, strike_out, char_set, quality, pitch_and_family;
+    const char* face;
+} os_font_request;
+
+/* GetGlyphOutline's GLYPHMETRICS, and the bits' row pitch. */
+typedef struct os_glyph
+{
+    int32_t black_box_x, black_box_y, origin_x, origin_y, cell_inc_x, cell_inc_y, pitch;
+} os_glyph;
+
 /* What the engine asks of the player. Any of them may be null (then: nothing happens, the message
  * box answers yes / OK). `size` is sizeof(os_callbacks) as the player was built: fields added in a
  * later version are read only when the player's struct has them. */
@@ -51,6 +65,27 @@ typedef struct os_callbacks
     void (*set_mouse)(void* user, int32_t x, int32_t y);
     /* SetCursor: the mouse pointer shown over the game, or hidden. */
     void (*show_pointer)(void* user, int32_t shown);
+
+    /* The game's text, drawn by the player's fonts (GDI's calls, as the scripts make them): all of
+     * font_create to font_glyph, or none (then GDI on Windows, no text elsewhere). Text is
+     * Shift-JIS bytes as the scripts have it; a font is a handle the player makes, never 0. */
+    /* CreateFontA: 0 when it cannot be made. */
+    int32_t (*font_create)(void* user, const os_font_request* request);
+    void (*font_delete)(void* user, int32_t font);
+    /* GetTextExtentPoint32 (font 0: the font a new device context has). */
+    void (*font_extent)(void* user, int32_t font, const uint8_t* text, int32_t length, int32_t* width, int32_t* height);
+    /* tmAscent of GetTextMetrics. */
+    int32_t (*font_ascent)(void* user, int32_t font);
+    /* GetGlyphOutline (GGO_GRAY8 levels 0-64) of a character code: a byte, or lead byte * 256 +
+     * trail byte. The metrics into glyph, the bits (pitch * black_box_y bytes) into bits when
+     * bits_size holds them; returns the bits' size (called again with room when it was more). */
+    int32_t (*font_glyph)(void* user, int32_t font, int32_t code, os_glyph* glyph, uint8_t* bits, int32_t bits_size);
+    /* AddFontMemResourceEx: the fonts of a TrueType / OpenType file for these fonts alone; how many
+     * were added. May be null. */
+    int32_t (*font_add_memory)(void* user, const uint8_t* data, int32_t size);
+    /* The characters the gaiji codes of a translation stand for (UTF-8), all of them each time
+     * they change, before the text that has them. May be null. */
+    void (*font_gaiji)(void* user, int32_t count, const int32_t* codes, const char* const* texts);
 } os_callbacks;
 
 /* A rectangle of the game's picture, left and top included, right and bottom not (empty when

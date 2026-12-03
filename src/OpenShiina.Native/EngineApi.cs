@@ -1,4 +1,4 @@
-using System.Runtime.InteropServices;
+﻿using System.Runtime.InteropServices;
 
 namespace OpenShiina.Native;
 
@@ -23,6 +23,29 @@ internal static unsafe partial class EngineApi
         public delegate* unmanaged<nint, byte*, byte*, int, int> MessageBox;
         public delegate* unmanaged<nint, int, int, void> SetMouse;
         public delegate* unmanaged<nint, int, void> ShowPointer;
+        public delegate* unmanaged<nint, FontRequest*, int> FontCreate;
+        public delegate* unmanaged<nint, int, void> FontDelete;
+        public delegate* unmanaged<nint, int, byte*, int, int*, int*, void> FontExtent;
+        public delegate* unmanaged<nint, int, int> FontAscent;
+        public delegate* unmanaged<nint, int, int, Glyph*, byte*, int, int> FontGlyph;
+        public delegate* unmanaged<nint, byte*, int, int> FontAddMemory;
+        public delegate* unmanaged<nint, int, int*, byte**, void> FontGaiji;
+    }
+
+    /// <summary>os_font_request: CreateFontA's arguments, the face in UTF-8.</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct FontRequest
+    {
+        public int Height, Width, Escapement, Orientation, Weight;
+        public int Italic, Underline, StrikeOut, CharSet, Quality, PitchAndFamily;
+        public byte* Face;
+    }
+
+    /// <summary>os_glyph: GetGlyphOutline's metrics and the bits' row pitch.</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct Glyph
+    {
+        public int BlackBoxX, BlackBoxY, OriginX, OriginY, CellIncX, CellIncY, Pitch;
     }
 
     [StructLayout(LayoutKind.Sequential)]

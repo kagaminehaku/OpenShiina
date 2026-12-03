@@ -68,6 +68,15 @@
     <AndroidAsset Include="..\OpenShiina.Core\Data\Formats.Json" Link="Assets\Formats.Json" />
   </ItemGroup>
 
+  <!-- The C++ engine (docs/hybrid.md): libopenshiina_engine.so for each ABI, built with the NDK into
+       native/build-android/<abi>; without it the games run on the C# engine -->
+  <ItemGroup>
+    <AndroidNativeLibrary Include="..\..\native\build-android\arm64-v8a\libopenshiina_engine.so" Abi="arm64-v8a"
+                          Condition="Exists('..\..\native\build-android\arm64-v8a\libopenshiina_engine.so')" />
+    <AndroidNativeLibrary Include="..\..\native\build-android\x86_64\libopenshiina_engine.so" Abi="x86_64"
+                          Condition="Exists('..\..\native\build-android\x86_64\libopenshiina_engine.so')" />
+  </ItemGroup>
+
   <ItemGroup>
     <PackageReference Include="Avalonia.Android" Version="12.1.3" />
   </ItemGroup>

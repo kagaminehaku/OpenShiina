@@ -10,6 +10,8 @@
 
 #ifdef __SWITCH__
 #include <switch.h>
+#elif !defined(_WIN32)
+#include <sys/mman.h>
 #else
 #define WIN32_LEAN_AND_MEAN
 // (MinGW's C++ library defines it already)
@@ -230,6 +232,46 @@ void ScnAddressSpace::ReleasePart(int part)
     UnmapAt(m_base + (int64_t(part) << kPartBits), m_source[part], kPartSize);
     std::free(m_source[part]);
     m_source[part] = nullptr;
+}
+
+#elif !defined(_WIN32)
+
+// Linux and Android: the 4 GB reserved with no access, parts made readable and writable as the
+// scripts reach them; a part let go is given back to the system (its pages read 0 when it is
+// committed again, as Windows' decommitted pages do)
+
+void ScnAddressSpace::Prepare() {}
+
+ScnAddressSpace::ScnAddressSpace()
+{
+    void* base = mmap(nullptr, size_t(Size + kGuard), PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
+    if (base == MAP_FAILED)
+        throw std::bad_alloc();
+    m_base = static_cast<uint8_t*>(base);
+    if (mprotect(m_base + Size, size_t(kGuard), PROT_READ | PROT_WRITE) != 0)
+    {
+        munmap(m_base, size_t(Size + kGuard));
+        throw std::bad_alloc();
+    }
+    m_committed[kParts] = 1;
+}
+
+ScnAddressSpace::~ScnAddressSpace()
+{
+    munmap(m_base, size_t(Size + kGuard));
+}
+
+void ScnAddressSpace::CommitPart(int part)
+{
+    if (mprotect(m_base + (int64_t(part) << kPartBits), size_t(kPartSize), PROT_READ | PROT_WRITE) != 0)
+        throw std::bad_alloc();
+}
+
+void ScnAddressSpace::ReleasePart(int part)
+{
+    uint8_t* at = m_base + (int64_t(part) << kPartBits);
+    madvise(at, size_t(kPartSize), MADV_DONTNEED);
+    mprotect(at, size_t(kPartSize), PROT_NONE);
 }
 
 #else

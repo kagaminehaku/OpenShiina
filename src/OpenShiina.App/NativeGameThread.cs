@@ -22,6 +22,8 @@ public sealed class NativeGameThread : IGameRunner, IGameControl
     private readonly NativeEngine m_engine;
     private readonly InputState m_input;
     private readonly string m_saveFolder;
+    private readonly string m_name;
+    private readonly bool m_showFrameRate;
     private readonly Thread m_thread;
     private readonly SemaphoreSlim m_frameTick = new(0, 1);
     private readonly bool m_gamePace;
@@ -43,23 +45,24 @@ public sealed class NativeGameThread : IGameRunner, IGameControl
     public int Width { get; }
     public int Height { get; }
 
-    public NativeGameThread(NativeEngine engine, InputState input, int width, int height, string saveFolder, FramePacing pacing)
+    public NativeGameThread(NativeEngine engine, InputState input, GameSetup setup, string name)
     {
         m_engine = engine;
         m_input = input;
-        m_saveFolder = saveFolder;
-        Width = width;
-        Height = height;
-        m_gamePace = pacing == FramePacing.Game;
-        m_front = new byte[width * height * 4];
-        m_back = new byte[width * height * 4];
+        m_saveFolder = setup.SaveFolder;
+        m_name = name;
+        m_showFrameRate = setup.Settings.PerfForGame().Title;
+        Width = setup.Width;
+        Height = setup.Height;
+        m_gamePace = setup.Settings.FramePacing == FramePacing.Game;
+        m_front = new byte[Width * Height * 4];
+        m_back = new byte[Width * Height * 4];
         m_thread = new Thread(Run) { IsBackground = true, Name = "OpenShiina engine (C++)" };
     }
 
     public bool PacesItself => m_gamePace;
     public event Action? FrameReady;
-    // (the frame rate meter is the C# interpreter's: not shown on this engine yet)
-    public event Action<string>? TitleChanged { add { } remove { } }
+    public event Action<string>? TitleChanged;
     public event Action<Exception?, string?>? Stopped;
     public event Action<bool>? CloseAnswered;
     public bool Running => !m_finished && !m_stop && !m_closed;
@@ -164,6 +167,9 @@ public sealed class NativeGameThread : IGameRunner, IGameControl
     {
         bool fineClock = m_gamePace && OperatingSystem.IsWindows() && timeBeginPeriod(1) == 0;
         long next = Stopwatch.GetTimestamp(), interval = Stopwatch.Frequency / 60;
+        var rateClock = Stopwatch.StartNew();
+        int rateFrames = 0;
+        double worst = 0;
         try
         {
             while (!m_stop)
@@ -202,6 +208,22 @@ public sealed class NativeGameThread : IGameRunner, IGameControl
                 CopyFrame();
                 if (result == NativeFrame.Error)
                     throw new NativeEngineException(m_engine.Report("error") ?? "The engine stopped.");
+                if (m_showFrameRate)
+                {
+                    double ms = (Stopwatch.GetTimestamp() - started) * 1000.0 / Stopwatch.Frequency;
+                    if (ms > worst)
+                        worst = ms;
+                    rateFrames++;
+                    if (rateClock.ElapsedMilliseconds >= 1000)
+                    {
+                        double fps = rateFrames * 1000.0 / rateClock.ElapsedMilliseconds;
+                        string title = $"{m_name} - {fps:F0} fps, slowest {worst:F1} ms";
+                        rateClock.Restart();
+                        rateFrames = 0;
+                        worst = 0;
+                        m_window!.Post(_ => TitleChanged?.Invoke(title), null);
+                    }
+                }
                 if (m_gamePace)
                     next = started - next > interval ? started + interval : next + interval;
             }
