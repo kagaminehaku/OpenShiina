@@ -17,6 +17,7 @@
 
 #include <cstring>
 
+#include "scripting/VectorRows.h"
 #include "scripting/X86Ops.h"
 
 namespace openshiina::scripting {
@@ -69,20 +70,16 @@ void StoreWords(uint8_t* output, int at, uint64_t v)
     std::memcpy(output + at, &words, 4);
 }
 
-/// (p[i] D0 + p[i+1] D4) >> 4, packed (one source row).
+/// (p[i] D0 + p[i+1] D4) >> 4, packed (one source row); the whole pixels as vectors (VectorRows).
 void MiddleAcross(const uint8_t* p, int s, uint8_t* output, int o, int n, uint16_t d0, uint16_t d4)
 {
-    uint64_t w0 = Lanes4(d0, d0), w1 = Lanes4(d4, d4);
-    for (int i = 0; i < n; i++)
-        StorePacked(output, o + i * 4, Psrlw(Add(Mul(Px(p, s + i * 4), w0), Mul(Px(p, s + i * 4 + 4), w1)), 4));
+    VectorRows::SubpixelMiddle(VectorRows::SubpixelKind::Across, p + s, nullptr, output + o, n, d0, d4, 0, 0);
 }
 
 /// (p[i] D8 + q[i] DC) >> 4, packed (two source rows lined up across).
 void MiddleVertical(const uint8_t* p, const uint8_t* q, int s, uint8_t* output, int o, int n, uint16_t d8, uint16_t dc)
 {
-    uint64_t w0 = Lanes4(d8, d8), w1 = Lanes4(dc, dc);
-    for (int i = 0; i < n; i++)
-        StorePacked(output, o + i * 4, Psrlw(Add(Mul(Px(p, s + i * 4), w0), Mul(Px(q, s + i * 4), w1)), 4));
+    VectorRows::SubpixelMiddle(VectorRows::SubpixelKind::Vertical, p + s, q + s, output + o, n, d8, 0, dc, 0);
 }
 
 /// (p[i] D0 D8 + p[i+1] D4 D8 + q[i] D0 DC + q[i+1] D4 DC) >> 8, packed.
@@ -90,13 +87,7 @@ void MiddleBilinear(const uint8_t* p, const uint8_t* q, int s, uint8_t* output, 
 {
     // The weights are products in 16 bits too (pmullw of the broadcast fractions)
     uint16_t a = uint16_t(k.D0 * k.D8), b = uint16_t(k.D4 * k.D8), c = uint16_t(k.D0 * k.DC), d = uint16_t(k.D4 * k.DC);
-    uint64_t wa = Lanes4(a, a), wb = Lanes4(b, b), wc = Lanes4(c, c), wd = Lanes4(d, d);
-    for (int i = 0; i < n; i++)
-    {
-        int at = s + i * 4;
-        uint64_t x = Add(Add(Mul(Px(p, at), wa), Mul(Px(p, at + 4), wb)), Add(Mul(Px(q, at), wc), Mul(Px(q, at + 4), wd)));
-        StorePacked(output, o + i * 4, Psrlw(x, 8));
-    }
+    VectorRows::SubpixelMiddle(VectorRows::SubpixelKind::Bilinear, p + s, q + s, output + o, n, a, b, c, d);
 }
 
 /// One destination row: left edge, whole pixels, right edge.

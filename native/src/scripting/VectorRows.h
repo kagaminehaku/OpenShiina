@@ -85,4 +85,21 @@ int WidenBytes(Simd::Level level, const uint8_t* in, int bytes, uint16_t* out);
 /// OPENSHIINA_VERIFY_VECTORS=1 (every vector row done again by the plain loop and compared).
 bool Verifying();
 
+/// subpixel32's whole pixels' kinds: from one source row, from two lined up across, from 2 x 2.
+enum class SubpixelKind
+{
+    Across,
+    Vertical,
+    Bilinear,
+};
+
+/// subpixel32's whole pixels (ScnVm.Subpixel32.cpp), each byte j of n pixels in 16 bits (wrapping),
+/// shifted, then at most 255 (packuswb):
+///   Across: (p[j] w0 + p[j + 4] w1) >> 4;
+///   Vertical: (p[j] w0 + q[j] w2) >> 4;
+///   Bilinear: (p[j] w0 + p[j + 4] w1 + q[j] w2 + q[j + 4] w3) >> 8.
+/// p and q have n + 1 pixels, apart from out. Plain loops the compiler makes vectors (faster than
+/// vector types here): one build for every processor.
+void SubpixelMiddle(SubpixelKind kind, const uint8_t* p, const uint8_t* q, uint8_t* out, int n, uint16_t w0, uint16_t w1, uint16_t w2, uint16_t w3);
+
 } // namespace openshiina::scripting::VectorRows

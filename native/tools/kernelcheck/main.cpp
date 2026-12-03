@@ -220,6 +220,40 @@ int main(int argc, char** argv)
                 got.push_back(uint8_t(gotOpaque));
                 Report("scale32 widen", level, run, want, got);
             }
+            // subpixel32's whole pixels: fractions of 0-15 (the bilinear weights their 16-bit
+            // products), or any words
+            {
+                int n = bytes / 4;
+                bool any = run % 5 == 0;
+                uint32_t f0 = Next() & 15, f4 = (16 - f0) & 15, f8 = Next() & 15, fc = (16 - f8) & 15;
+                for (auto kind : {VectorRows::SubpixelKind::Across, VectorRows::SubpixelKind::Vertical, VectorRows::SubpixelKind::Bilinear})
+                {
+                    uint16_t w0, w1, w2, w3;
+                    if (any)
+                        w0 = uint16_t(Next()), w1 = uint16_t(Next()), w2 = uint16_t(Next()), w3 = uint16_t(Next());
+                    else if (kind == VectorRows::SubpixelKind::Bilinear)
+                        w0 = uint16_t(f0 * f8), w1 = uint16_t(f4 * f8), w2 = uint16_t(f0 * fc), w3 = uint16_t(f4 * fc);
+                    else if (kind == VectorRows::SubpixelKind::Across)
+                        w0 = uint16_t(f0), w1 = uint16_t(f4), w2 = 0, w3 = 0;
+                    else
+                        w0 = uint16_t(f8), w1 = 0, w2 = uint16_t(fc), w3 = 0;
+                    const uint8_t* q = kind == VectorRows::SubpixelKind::Across ? nullptr : b.data();
+                    // (one build, the compiler's own vectors: against the MMX code's sums a byte at
+                    // a time - pmullw / paddw wrap in 16 bits, psrlw, packuswb)
+                    want.assign(size_t(n) * 4, 0);
+                    got.assign(size_t(n) * 4, 0);
+                    for (int j = 0; j < (n - 1) * 4; j++)
+                    {
+                        uint16_t x = kind == VectorRows::SubpixelKind::Across     ? uint16_t(uint16_t(a[j] * w0) + uint16_t(a[j + 4] * w1)) >> 4
+                                     : kind == VectorRows::SubpixelKind::Vertical ? uint16_t(uint16_t(a[j] * w0) + uint16_t(q[j] * w2)) >> 4
+                                                                                  : uint16_t(uint16_t(a[j] * w0) + uint16_t(a[j + 4] * w1)
+                                                                                             + uint16_t(q[j] * w2) + uint16_t(q[j + 4] * w3)) >> 8;
+                        want[size_t(j)] = uint8_t(x > 255 ? 255 : x);
+                    }
+                    VectorRows::SubpixelMiddle(kind, a.data(), q, got.data(), n - 1, w0, w1, w2, w3);
+                    Report("subpixel32 middle", level, run, want, got);
+                }
+            }
         }
     }
     std::printf("%d cases: %s\n", cases, s_failed == 0 ? "every byte the same" : (std::to_string(s_failed) + " differed").c_str());
