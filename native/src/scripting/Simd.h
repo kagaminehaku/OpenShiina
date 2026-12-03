@@ -29,9 +29,11 @@ template <int L>
 struct Lanes
 {
     typedef uint8_t U8 __attribute__((vector_size(L)));
+    typedef uint8_t Half __attribute__((vector_size(L / 2)));
     typedef uint16_t U16 __attribute__((vector_size(L)));
     typedef uint32_t U32 __attribute__((vector_size(L)));
     typedef int32_t I32 __attribute__((vector_size(L)));
+    typedef uint64_t U64 __attribute__((vector_size(L)));
     typedef uint16_t Wide16 __attribute__((vector_size(2 * L)));
 };
 #endif

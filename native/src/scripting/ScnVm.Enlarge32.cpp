@@ -327,8 +327,8 @@ template <int L>
                                                        bool weighted, uint64_t wUpper, uint64_t wLower, uint64_t rowWeight, uint16_t* p,
                                                        int sourcePixels, uint32_t* output, int outPixels)
 {
-    typedef uint16_t V __attribute__((vector_size(L)));
-    typedef uint8_t H __attribute__((vector_size(L / 2)));
+    using V = typename Simd::Lanes<L>::U16;
+    using H = typename Simd::Lanes<L>::Half;
     constexpr int Pixels = L / 8;
     V wu, wl, rw;
     for (int k = 0; k < L / 2; k++)

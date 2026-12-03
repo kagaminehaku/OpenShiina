@@ -809,8 +809,8 @@ template <int L>
 [[gnu::always_inline]] inline int ScaleColumnsVectors(int from, int to, const int* shape, const ScaleKind* kinds, int count, uint8_t* out)
 {
     using U16 = typename Simd::Lanes<L>::U16;
-    typedef uint64_t U64 __attribute__((vector_size(L)));
-    typedef uint8_t Half __attribute__((vector_size(L / 2)));
+    using U64 = typename Simd::Lanes<L>::U64;
+    using Half = typename Simd::Lanes<L>::Half;
     constexpr int Columns = L / 8;
     // (the lanes are put together here, in the function built for the vectors: a lambda returning a
     // 32-byte vector would be built without AVX)
