@@ -21,6 +21,17 @@ if(MINGW)
         add_link_options(-static -static-libgcc -static-libstdc++)
     endif()
 endif()
+# The version the Switch programs' NACP shows (the homebrew menu, the .nsp): -DOPENSHIINA_VERSION=,
+# else the release's (release.yml's jobs set VERSION: "0.9.1", "0.0.0-dev.42"), else the C#
+# projects' own "0.0.0-dev"; the NACP holds 15 characters of it
+if(NOT OPENSHIINA_VERSION)
+    if(NOT "$ENV{VERSION}" STREQUAL "")
+        set(OPENSHIINA_VERSION "$ENV{VERSION}")
+    else()
+        set(OPENSHIINA_VERSION "0.0.0-dev")
+    endif()
+endif()
+string(SUBSTRING "${OPENSHIINA_VERSION}" 0 15 OPENSHIINA_NACP_VERSION)
 # The static libraries go into the shared openshiina_engine too
 if(NOT NINTENDO_SWITCH)
     set(CMAKE_POSITION_INDEPENDENT_CODE ON)
@@ -173,7 +184,7 @@ if(NINTENDO_SWITCH)
     add_executable(devhost tools/devhost/main.cpp tools/devhost/Mtp.cpp)
     target_link_libraries(devhost PRIVATE openshiina_core)
     target_compile_options(devhost PRIVATE -Wall -Wextra)
-    nx_generate_nacp(devhost.nacp NAME "OpenShiina devhost" AUTHOR "kagaminehaku" VERSION "0.1.0")
+    nx_generate_nacp(devhost.nacp NAME "OpenShiina devhost" AUTHOR "kagaminehaku" VERSION "${OPENSHIINA_NACP_VERSION}")
     nx_create_nro(devhost NACP devhost.nacp)
 
     add_executable(arcdump tools/arcdump/ArcDump.cpp tools/arcdump/main_switch.cpp tools/devhost/DevHostReturn.cpp)
@@ -184,14 +195,14 @@ if(NINTENDO_SWITCH)
     set(ARCDUMP_ROMFS "${CMAKE_CURRENT_BINARY_DIR}/arcdump-romfs")
     file(MAKE_DIRECTORY "${ARCDUMP_ROMFS}")
     configure_file("${CMAKE_CURRENT_SOURCE_DIR}/../src/OpenShiina.Core/Data/Formats.Json" "${ARCDUMP_ROMFS}/Formats.Json" COPYONLY)
-    nx_generate_nacp(arcdump.nacp NAME "OpenShiina arcdump" AUTHOR "kagaminehaku" VERSION "0.1.0")
+    nx_generate_nacp(arcdump.nacp NAME "OpenShiina arcdump" AUTHOR "kagaminehaku" VERSION "${OPENSHIINA_NACP_VERSION}")
     nx_create_nro(arcdump NACP arcdump.nacp ROMFS "${ARCDUMP_ROMFS}")
 
     add_executable(spacetest tools/spacetest/SpaceTest.cpp tools/spacetest/main_switch.cpp tools/devhost/DevHostReturn.cpp)
     target_include_directories(spacetest PRIVATE tools/devhost)
     target_link_libraries(spacetest PRIVATE openshiina_core)
     target_compile_options(spacetest PRIVATE -Wall -Wextra)
-    nx_generate_nacp(spacetest.nacp NAME "OpenShiina spacetest" AUTHOR "kagaminehaku" VERSION "0.1.0")
+    nx_generate_nacp(spacetest.nacp NAME "OpenShiina spacetest" AUTHOR "kagaminehaku" VERSION "${OPENSHIINA_NACP_VERSION}")
     nx_create_nro(spacetest NACP spacetest.nacp)
 
     # OpenShiina.nro: the player (SDL2 from devkitPro's portlibs); the romfs holds the C# player's
@@ -286,7 +297,7 @@ if(NINTENDO_SWITCH)
     # (the .nro is made again when the .elf is, which its romfs's changes would not make: a
     # shader changed relinks the player)
     set_property(TARGET player APPEND PROPERTY LINK_DEPENDS ${PLAYER_SHADERS})
-    nx_generate_nacp(player.nacp NAME "OpenShiina" AUTHOR "kagaminehaku" VERSION "0.1.0")
+    nx_generate_nacp(player.nacp NAME "OpenShiina" AUTHOR "kagaminehaku" VERSION "${OPENSHIINA_NACP_VERSION}")
     nx_create_nro(player NACP player.nacp ICON "${CMAKE_CURRENT_SOURCE_DIR}/player/icon.jpg" ROMFS "${PLAYER_ROMFS}" OUTPUT OpenShiina.nro)
 else()
     # The engine as a library for the players in other languages (include/openshiina.h, docs/hybrid.md):
