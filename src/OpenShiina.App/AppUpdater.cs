@@ -57,10 +57,15 @@ public static class AppUpdater
         return null;
     }
 
-    /// <summary>The end of this platform's package's name.</summary>
+    /// <summary>
+    /// The end of this platform's package's name. Windows on ARM gets the ARM64 build, also when
+    /// this one is the x64 build running emulated there (the system's processor, not the process's).
+    /// </summary>
     private static string PackageSuffix() =>
         OperatingSystem.IsAndroid() ? "-android.apk"
-        : OperatingSystem.IsWindows() ? "-windows-x64.zip"
+        : OperatingSystem.IsWindows()
+            ? (System.Runtime.InteropServices.RuntimeInformation.OSArchitecture == System.Runtime.InteropServices.Architecture.Arm64
+                ? "-windows-arm64.zip" : "-windows-x64.zip")
         : "-linux-x64.tar.gz";
 
     /// <summary>

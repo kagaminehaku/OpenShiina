@@ -1,7 +1,9 @@
 # Builds the players and, for a tag v*, publishes them as a GitHub release:
 #   OpenShiina-<version>-windows-x64.zip       the Avalonia player for Windows
+#   OpenShiina-<version>-windows-arm64.zip     the same for Windows on ARM (Snapdragon...)
 #   OpenShiina-<version>-linux-x64.tar.gz      the Avalonia player for Linux
 #   OpenShiinaTools-<version>-windows-x64.zip  OpenShiina Tools (archives, translations) for Windows
+#   OpenShiinaTools-<version>-windows-arm64.zip the same for Windows on ARM
 #   OpenShiinaTools-<version>-linux-x64.tar.gz OpenShiina Tools for Linux
 #   OpenShiina-<version>-android.apk           the Android player (CoreCLR: arm64, x64)
 #   OpenShiina-<version>-switch.nro            the Switch player (native/, C++): homebrew, from hbmenu
@@ -68,13 +70,18 @@ jobs:
         run: dotnet new globaljson --sdk-version 10.0.100 --roll-forward latestFeature --force
       - name: Publish
         shell: pwsh
+        # x64, and ARM64 for Windows on ARM (cross-built here: .NET and its native packages have both)
         run: |
-          dotnet publish src/OpenShiina.Desktop -c Release -r win-x64 --self-contained -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=embedded -p:Version=$env:VERSION -o out/desktop
-          dotnet publish src/OpenShiina.Tools -c Release -r win-x64 --self-contained -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=embedded -p:Version=$env:VERSION -o out/tools
-          Remove-Item out/desktop/*.pdb, out/tools/*.pdb -ErrorAction SilentlyContinue
           New-Item -ItemType Directory -Force dist | Out-Null
-          Compress-Archive -Path out/desktop/* -DestinationPath "dist/OpenShiina-$env:VERSION-windows-x64.zip"
-          Compress-Archive -Path out/tools/* -DestinationPath "dist/OpenShiinaTools-$env:VERSION-windows-x64.zip"
+          foreach ($arch in 'x64', 'arm64') {
+            dotnet publish src/OpenShiina.Desktop -c Release -r win-$arch --self-contained -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=embedded -p:Version=$env:VERSION -o out/$arch/desktop
+            if ($LASTEXITCODE -ne 0) { exit 1 }
+            dotnet publish src/OpenShiina.Tools -c Release -r win-$arch --self-contained -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=embedded -p:Version=$env:VERSION -o out/$arch/tools
+            if ($LASTEXITCODE -ne 0) { exit 1 }
+            Remove-Item out/$arch/desktop/*.pdb, out/$arch/tools/*.pdb -ErrorAction SilentlyContinue
+            Compress-Archive -Path out/$arch/desktop/* -DestinationPath "dist/OpenShiina-$env:VERSION-windows-$arch.zip"
+            Compress-Archive -Path out/$arch/tools/* -DestinationPath "dist/OpenShiinaTools-$env:VERSION-windows-$arch.zip"
+          }
       - uses: actions/upload-artifact@v4
         with:
           name: windows
