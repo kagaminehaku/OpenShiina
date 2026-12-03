@@ -3,8 +3,8 @@
   "language": "vi",
   "title": "Tiếng Việt",
   "authors": ["kagaminehaku"],
-  "kind": "machine",
+  "kind": "machine+edited",
   "progress": 100,
-  "notes": "Toàn bộ 130 kịch bản (25.450 câu) và 225 tên, dịch máy, chưa hiệu đính. Cho bản DL tiếng Nhật.",
-  "updated": "2026-12-02"
+  "notes": "Complete: all 25,450 lines of the 130 scenarios with text, and the 225 names (Japanese DL release).",
+  "updated": "2026-12-03"
 }
