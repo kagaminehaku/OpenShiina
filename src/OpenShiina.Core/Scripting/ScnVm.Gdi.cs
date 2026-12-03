@@ -118,6 +118,8 @@ public sealed partial class ScnVm
         {
             vm.Value(c, i.Args[0]);
             var faces = vm.m_host.Fonts?.FixedPitchJapaneseFaces() ?? [];
+            if (faces.Count == 0)
+                faces = [Encodings.cp932.GetBytes("ＭＳ ゴシック")];
             int block = vm.Allocate((faces.Count + 1) * 32);
             for (int k = 0; k < faces.Count; k++)
                 vm.WriteBytes(block + 32 * k, faces[k].AsSpan(0, Math.Min(faces[k].Length, 31)));

@@ -465,6 +465,11 @@ public sealed class SkiaFonts : IScnFonts, IDisposable
             var bytes = m_sjis.GetBytes(family);
             faces.Add(bytes.Length > 31 ? bytes[..31] : bytes);
         }
+        // Linux and Android Japanese monospace fonts (Noto Sans Mono CJK JP...) are dual-width and
+        // report IsFixedPitch == false; games like Signalist Stars!! loop forever when 006F returns
+        // an empty list, so fall back to the face Face() maps to a Japanese stand-in
+        if (faces.Count == 0)
+            faces.Add(m_sjis.GetBytes("ＭＳ ゴシック"));
         return faces;
     }
 

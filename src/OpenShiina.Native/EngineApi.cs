@@ -30,6 +30,7 @@ internal static unsafe partial class EngineApi
         public delegate* unmanaged<nint, int, int, Glyph*, byte*, int, int> FontGlyph;
         public delegate* unmanaged<nint, byte*, int, int> FontAddMemory;
         public delegate* unmanaged<nint, int, int*, byte**, void> FontGaiji;
+        public delegate* unmanaged<nint, byte*, int, int> FontFaces;
     }
 
     /// <summary>os_font_request: CreateFontA's arguments, the face in UTF-8.</summary>

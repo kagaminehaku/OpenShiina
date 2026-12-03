@@ -97,6 +97,7 @@ public sealed unsafe class NativeEngine : IDisposable
             callbacks.FontGlyph = &OnFontGlyph;
             callbacks.FontAddMemory = &OnFontAddMemory;
             callbacks.FontGaiji = &OnFontGaiji;
+            callbacks.FontFaces = &OnFontFaces;
         }
         byte* error = stackalloc byte[1024];
         error[0] = 0;
@@ -298,6 +299,37 @@ public sealed unsafe class NativeEngine : IDisposable
         for (int i = 0; i < count; i++)
             map[codes[i]] = Text(texts[i]);
         Guard(user, _ => FontsOf(user).Gaiji = map);
+    }
+
+    // The last face list queried: the engine asks for the count, then again with a buffer
+    [ThreadStatic]
+    private static (nint User, IReadOnlyList<byte[]> Faces)? t_lastFaces;
+
+    [UnmanagedCallersOnly]
+    private static int OnFontFaces(nint user, byte* buffer, int maxCount)
+    {
+        IReadOnlyList<byte[]>? faces = t_lastFaces is { } last && last.User == user && buffer != null ? last.Faces : null;
+        if (faces == null)
+        {
+            Guard(user, _ => faces = FontsOf(user).FixedPitchJapaneseFaces());
+            faces ??= [];
+            if (buffer == null && faces.Count > 0)
+                t_lastFaces = (user, faces);
+        }
+        if (buffer != null && maxCount > 0)
+        {
+            int count = Math.Min(faces.Count, maxCount);
+            var span = new Span<byte>(buffer, count * 32);
+            span.Clear();
+            for (int k = 0; k < count; k++)
+            {
+                var name = faces[k];
+                int len = Math.Min(name.Length, 31);
+                name.AsSpan(0, len).CopyTo(span.Slice(k * 32, len));
+            }
+            t_lastFaces = null;
+        }
+        return faces.Count;
     }
 }
 

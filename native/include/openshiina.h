@@ -86,6 +86,10 @@ typedef struct os_callbacks
     /* The characters the gaiji codes of a translation stand for (UTF-8), all of them each time
      * they change, before the text that has them. May be null. */
     void (*font_gaiji)(void* user, int32_t count, const int32_t* codes, const char* const* texts);
+    /* Fixed-pitch Japanese faces for op_006F (EnumFontFamiliesExA, SHIFTJIS_CHARSET): up to
+     * max_count 32-byte null-terminated Shift-JIS face names written into buffer; returns the
+     * total number of faces (called again with room when it was more). May be null. */
+    int32_t (*font_faces)(void* user, uint8_t* buffer, int32_t max_count);
 } os_callbacks;
 
 /* A rectangle of the game's picture, left and top included, right and bottom not (empty when

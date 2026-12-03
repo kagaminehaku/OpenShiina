@@ -126,6 +126,29 @@ public:
         return m_callbacks.font_add_memory ? m_callbacks.font_add_memory(m_callbacks.user, data, int32_t(length)) : 0;
     }
 
+    std::vector<std::string> FixedPitchJapaneseFaces() override
+    {
+        if (!m_callbacks.font_faces)
+            return {Text::Utf8ToCp932("ＭＳ ゴシック")};
+        int32_t count = m_callbacks.font_faces(m_callbacks.user, nullptr, 0);
+        if (count <= 0)
+            return {};
+        std::vector<uint8_t> buffer(size_t(count) * 32, 0);
+        int32_t got = std::min(count, m_callbacks.font_faces(m_callbacks.user, buffer.data(), count));
+        std::vector<std::string> faces;
+        faces.reserve(size_t(std::max(got, 0)));
+        for (int32_t k = 0; k < got; k++)
+        {
+            const char* name = reinterpret_cast<const char*>(buffer.data() + size_t(k) * 32);
+            size_t len = 0;
+            while (len < 31 && name[len] != '\0')
+                len++;
+            if (len > 0)
+                faces.emplace_back(name, len);
+        }
+        return faces;
+    }
+
 private:
     // (the map only grows as a translation's scenarios are read)
     void SendGaiji()

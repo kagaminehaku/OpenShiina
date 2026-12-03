@@ -239,6 +239,8 @@ void ScnVm::RegisterGdi()
         std::vector<std::string> faces;
         if (auto* fonts = vm.m_host.Fonts())
             faces = fonts->FixedPitchJapaneseFaces();
+        if (faces.empty())
+            faces.push_back(Text::Utf8ToCp932("ＭＳ ゴシック"));
         int block = vm.Allocate((int(faces.size()) + 1) * 32);
         for (size_t k = 0; k < faces.size(); k++)
             vm.WriteBytes(block + 32 * int(k), reinterpret_cast<const uint8_t*>(faces[k].data()), std::min(int(faces[k].size()), 31));
