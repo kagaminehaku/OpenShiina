@@ -16,21 +16,7 @@
     <ProjectReference Include="..\OpenShiina.Core\OpenShiina.Core.csproj" />
   </ItemGroup>
 
-  <!-- (next to the program also in a single-file publish: a library bundled inside is not loaded
-       from there; the players' release zips hold it beside the .exe) -->
-  <ItemGroup Condition="Exists('$(MSBuildThisFileDirectory)..\..\native\build-mingw\openshiina_engine.dll') And ('$(RuntimeIdentifier)' == '' Or '$(RuntimeIdentifier)' == 'win-x64')">
-    <None Include="..\..\native\build-mingw\openshiina_engine.dll" Link="openshiina_engine.dll" CopyToOutputDirectory="PreserveNewest"
-          CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" Visible="false" />
-  </ItemGroup>
-  <!-- Windows on ARM: native/build-mingw-arm64 (llvm-mingw, aarch64-w64-mingw32) -->
-  <ItemGroup Condition="Exists('$(MSBuildThisFileDirectory)..\..\native\build-mingw-arm64\openshiina_engine.dll') And '$(RuntimeIdentifier)' == 'win-arm64'">
-    <None Include="..\..\native\build-mingw-arm64\openshiina_engine.dll" Link="openshiina_engine.dll" CopyToOutputDirectory="PreserveNewest"
-          CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" Visible="false" />
-  </ItemGroup>
-  <!-- Linux: native/build-linux (gcc) -->
-  <ItemGroup Condition="Exists('$(MSBuildThisFileDirectory)..\..\native\build-linux\libopenshiina_engine.so') And '$(RuntimeIdentifier)' == 'linux-x64'">
-    <None Include="..\..\native\build-linux\libopenshiina_engine.so" Link="libopenshiina_engine.so" CopyToOutputDirectory="PreserveNewest"
-          CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" Visible="false" />
-  </ItemGroup>
+  <!-- Executable projects import NativeEngine.targets so $(RuntimeIdentifier) is preserved when
+       picking win-x64, win-arm64 or linux-x64 builds of openshiina_engine. -->
 
 </Project>

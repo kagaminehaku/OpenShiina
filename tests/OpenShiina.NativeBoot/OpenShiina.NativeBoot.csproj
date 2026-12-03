@@ -16,4 +16,6 @@
     <ProjectReference Include="..\..\src\OpenShiina.Native\OpenShiina.Native.csproj" />
   </ItemGroup>
 
+  <Import Project="..\..\src\OpenShiina.Native\NativeEngine.targets" />
+
 </Project>

@@ -38,4 +38,6 @@
     <RuntimeHostConfigurationOption Include="System.Threading.ThreadPool.UnfairSemaphoreSpinLimit" Value="0" />
   </ItemGroup>
 
+  <Import Project="..\OpenShiina.Native\NativeEngine.targets" />
+
 </Project>
