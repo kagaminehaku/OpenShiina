@@ -20,6 +20,9 @@
 //   ScnTools routinebench <game folder> <module> <hex offset> <l[] spec> [runs]
 //       The embedded x86 routines, their signatures and C# versions; a C# version against the
 //       x86 code on random input (Routines.cs).
+//   ScnTools fingerprint [--check] <folder>...
+//       text.tsv's originals as fingerprints, for the tables shared in shared-translations/
+//       (TranslationFingerprints.cs); --check fails when a line of a game is left.
 //   The steps of trying a new game with these: docs/adding-a-game.md (tests/newgame.ps1).
 
 // Engine builds already analysed. The executables are memory dumps of the unpacked games;
@@ -61,6 +64,7 @@ switch (args.Length > 0 ? args[0] : "")
     case "routine": return Routines.RunOne(args[1..]);
     case "routinecheck": return Routines.RunCheck(args[1..]);
     case "routinebench": return Routines.RunBench(args[1..]);
+    case "fingerprint": return TranslationFingerprints.Run(args[1..]);
 }
 if (args.Length >= 4 && args[0] == "dis")
 {

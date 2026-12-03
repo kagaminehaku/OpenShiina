@@ -1,14 +1,35 @@
 // C# Game/ScenarioText.cs (see TranslationTables.h)
 #include "game/TranslationTables.h"
 
+#include <cctype>
 #include <charconv>
 
 #include "text/Text.h"
 #include "text/Unicode.h"
+#include "util/Encoding.h"
 
 namespace openshiina::game {
 
 namespace {
+
+/// Fingerprint.Matches: text.tsv's original (the line, or "sha256:" and the first 16 hex digits of
+/// the SHA-256 of its UTF-8, as the tables shared in the repository keep it) is the game's line
+bool MatchesOriginal(const std::string& field, const std::string& original)
+{
+    constexpr std::string_view prefix = "sha256:";
+    if (field.compare(0, prefix.size(), prefix) != 0)
+        return field == original;
+    if (field.size() != prefix.size() + 16)
+        return false;
+    Encoding::Sha256 sha;
+    sha.Append(reinterpret_cast<const uint8_t*>(original.data()), original.size());
+    auto digest = sha.Finish();
+    std::string hex = Encoding::ToHex(digest.data(), 8);
+    for (size_t i = 0; i < 16; i++)
+        if (std::toupper(static_cast<unsigned char>(field[prefix.size() + i])) != hex[i])
+            return false;
+    return true;
+}
 
 /// char.IsWhiteSpace
 bool IsWhiteSpace(char32_t c)
@@ -260,7 +281,7 @@ std::optional<Bytes> TranslationTables::Apply(const std::string& fileName, const
     {
         const ScenarioLine& line = lines[i];
         std::string text = line.Text;
-        if (auto row = rows.find(int(i) + 1); row != rows.end() && line.Message && Tsv::Clean(line.Text) == row->second->Original)
+        if (auto row = rows.find(int(i) + 1); row != rows.end() && line.Message && MatchesOriginal(row->second->Original, Tsv::Clean(line.Text)))
         {
             text = Tsv::Clean(row->second->Translation);
             done++;

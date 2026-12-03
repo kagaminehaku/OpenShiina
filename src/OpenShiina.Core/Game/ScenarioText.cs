@@ -18,7 +18,12 @@
 // The player (ScnVm.Files) applies text.tsv as it reads a scenario: the lines whose original is
 // the game's are replaced, and the scenario goes on as a translated one (UTF-8, ScnGaiji). A
 // scenario file of its own in translation\ (UTF-8 with a byte order mark) comes first.
+//
+// text.tsv's original may also be the line's fingerprint ("sha256:" and 16 hex digits, see
+// Fingerprint): the tables shared in the repository keep that, not the games' scripts. The line
+// is still checked against the game's; OpenShiina Tools' export from the game puts the text back.
 
+using System.Security.Cryptography;
 using System.Text;
 
 namespace OpenShiina.Game;
@@ -29,12 +34,32 @@ public sealed class TextRow
     public required string File { get; init; }
     public required int Line { get; init; }
     public string Speaker { get; init; } = "";
-    public required string Original { get; init; }
+    /// <summary>The line as the game has it, or its <see cref="Fingerprint"/>.</summary>
+    public required string Original { get; set; }
     public string Translation { get; set; } = "";
     /// <summary>The fields after the translation, kept as they were.</summary>
     public string[] Extra { get; set; } = [];
 
     public string Id => $"{File}:{Line}";
+}
+
+/// <summary>
+/// text.tsv's original as shared: "sha256:" and the first 16 hex digits of the SHA-256 of the line's
+/// UTF-8 (as Tsv.Clean leaves it), enough to tell the game's line from another release's without
+/// the line itself. native/src/game/TranslationTables.cpp makes the same.
+/// </summary>
+public static class Fingerprint
+{
+    public const string Prefix = "sha256:";
+
+    public static string Of(string original) =>
+        Prefix + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(original)), 0, 8);
+
+    public static bool Is(string field) => field.StartsWith(Prefix, StringComparison.Ordinal);
+
+    /// <summary>A table's original (the line or its fingerprint) is <paramref name="original"/>, the game's line.</summary>
+    public static bool Matches(string field, string original) =>
+        Is(field) ? string.Equals(field, Of(original), StringComparison.OrdinalIgnoreCase) : field == original;
 }
 
 /// <summary>A row of names.tsv or strings.tsv.</summary>
@@ -101,14 +126,32 @@ public sealed class TranslationTables
     /// <summary>Writes the three tables into <paramref name="folder"/>.</summary>
     public void Write(string folder)
     {
-        Directory.CreateDirectory(folder);
-        Tsv.Write(Path.Combine(folder, TextTable), ["id", "speaker", "original", "translation", .. m_textExtra],
-            Lines.Select(l => (string[])[l.Id, l.Speaker, l.Original, l.Translation, .. l.Extra]));
+        WriteLines(folder);
         Tsv.Write(Path.Combine(folder, NameTable), ["original", "translation", .. m_nameExtra],
             Names.Select(n => (string[])[n.Original, n.Translation, .. n.Extra]));
         Tsv.Write(Path.Combine(folder, StringTable), ["original", "translation", .. m_stringExtra],
             Strings.Select(s => (string[])[s.Original, s.Translation, .. s.Extra]));
+    }
+
+    /// <summary>Writes text.tsv alone into <paramref name="folder"/>.</summary>
+    public void WriteLines(string folder)
+    {
+        Directory.CreateDirectory(folder);
+        Tsv.Write(Path.Combine(folder, TextTable), ["id", "speaker", "original", "translation", .. m_textExtra],
+            Lines.Select(l => (string[])[l.Id, l.Speaker, l.Original, l.Translation, .. l.Extra]));
         m_byFile = null;
+    }
+
+    /// <summary>text.tsv's originals as their fingerprints (the tables shared in the repository); how many changed.</summary>
+    public int FingerprintLines()
+    {
+        int changed = 0;
+        foreach (var line in Lines.Where(l => l.Original.Length > 0 && !Fingerprint.Is(l.Original)))
+        {
+            line.Original = Fingerprint.Of(line.Original);
+            changed++;
+        }
+        return changed;
     }
 
     /// <summary>
@@ -134,7 +177,7 @@ public sealed class TranslationTables
             string text = line.Text;
             if (rows.TryGetValue(i + 1, out var row))
             {
-                if (line.Kind == ScenarioText.LineKind.Message && Tsv.Clean(line.Text) == row.Original)
+                if (line.Kind == ScenarioText.LineKind.Message && Fingerprint.Matches(row.Original, Tsv.Clean(line.Text)))
                 {
                     text = Tsv.Clean(row.Translation);
                     done++;
@@ -202,7 +245,8 @@ public sealed class TranslationTables
             strings++;
         }
         var table = Lines.GroupBy(l => l.Id, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.First().Original, StringComparer.OrdinalIgnoreCase);
-        int outdated = game.Count(g => table.GetValueOrDefault(g.Key) != g.Value) + table.Keys.Count(id => !game.ContainsKey(id));
+        int outdated = game.Count(g => !(table.TryGetValue(g.Key, out var original) && Fingerprint.Matches(original, g.Value)))
+            + table.Keys.Count(id => !game.ContainsKey(id));
         return new Summary(Lines.Count, Lines.Count(l => l.Translation.Trim().Length > 0), files, strings, gaiji.Used, gaiji.Missing, problems, outdated);
     }
 }
@@ -315,7 +359,7 @@ public static class ScenarioText
                     continue;
                 string original = Tsv.Clean(line.Text);
                 var row = new TextRow { File = name, Line = i + 1, Speaker = line.Speaker, Original = original };
-                if (oldLines.TryGetValue(row.Id, out var was) && was.Original == original)
+                if (oldLines.TryGetValue(row.Id, out var was) && Fingerprint.Matches(was.Original, original))
                 {
                     row.Translation = was.Translation;
                     row.Extra = was.Extra;
