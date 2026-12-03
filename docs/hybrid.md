@@ -159,13 +159,25 @@ players can run either while the move is checked.
 
 ### 4. The players on the C++ core
 
-- [ ] GameSession and GameThread over IEngine; a setting (and an environment variable for tests)
-  to choose the engine.
-- [ ] Fonts: the players' rasterizer behind the font callback, the text's pixels the same as now.
-- [ ] Sound: the Avalonia players' output pulling `os_mix`.
-- [ ] Movies, the GPU mode (Vulkan behind the core's accelerator interface; the CPU first).
-- [ ] Translations: the tables read by the core, downloads and choices left to the app.
-- [ ] perf.log, crash.log, stall.log from `os_report`.
+- [x] GameSession over `IGameRunner` (Core): GameThread runs the C# interpreter, the players'
+  NativeGameThread the C++ engine (2026-12-03). The setting "Engine" (PlayerSettings.Engine: C++
+  by default, C#), `OPENSHIINA_ENGINE=cpp|cs` for tests; a platform without the library, or a game
+  the C++ engine refuses, runs on the C# one. Steps scheduled before frames (the touch controls)
+  take an `IGameControl`; what only the C# interpreter has (OpenShiina Tools' Play from here and
+  the line shown) keeps Tools on it.
+- [x] The engine's data: Formats.Json and the opcode tables (ScnOps, kept in Core) written into
+  `<the players' data>/engine`; the saves in the same `scn/<game>` folders as the C# engine's.
+- [x] Sound: the Avalonia players' output pulling `os_mix`; movies are the core's own.
+- [x] Translations: `os_set("translation", folder | "none")` for the one chosen (shared ones
+  downloaded); Alt+Enter as WM_SYSKEYDOWN with Alt (os_message).
+- [x] Windows x64: the release builds openshiina_engine.dll (MinGW UCRT64 on the runner) beside
+  the .exe. Checked: Oreimo Plus from the title into the story, with its Vietnamese translation,
+  closed and reopened, the program ending cleanly.
+- [ ] Fonts on Linux and Android (the players' rasterizer behind a font callback: the library
+  draws with GDI on Windows); the library for linux-x64, win-arm64 (llvm-mingw) and Android (NDK).
+- [ ] The GPU mode (Vulkan behind the core's accelerator interface; the CPU only now), the
+  joystick, the frame rate meter.
+- [ ] perf.log, crash.log (now the error's text only), stall.log from `os_report`.
 
 ### 5. The whole library on it
 

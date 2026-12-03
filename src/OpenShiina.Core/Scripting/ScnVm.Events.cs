@@ -1,4 +1,4 @@
-// Window messages and timers, as the engine's window procedure (0x4355B0) takes them. It runs
+﻿// Window messages and timers, as the engine's window procedure (0x4355B0) takes them. It runs
 // script slots to the end (FUN_0042BF60) for them:
 // - first, for every message, the slot of op_07E4 (0x4880A8), with l[0] = the window, l[1] the
 //   message, l[2] wParam, l[3] lParam on its stack; a non-zero "end" means the message was
@@ -151,6 +151,9 @@ public sealed partial class ScnVm
             Trace?.Add($"f{m_frameNumber} r{m_rounds} message slot {slot} ended {result} on {message:X4}");
         return result != 0;
     }
+
+    /// <summary>This interpreter (IGameControl: the C# engine, for steps the players schedule).</summary>
+    ScnVm? IGameControl.Interpreter => this;
 
     /// <summary>
     /// A window message the host passes on (keys, mouse buttons, the wheel; ScnMessage): the slot

@@ -314,6 +314,14 @@ public sealed class SettingsView : UserControl
             ShowDevice();
         });
 
+        // The engine the games run on, and whether the C++ one is there on this platform
+        var engineNote = Muted(OpenShiina.Native.NativeEngine.LibraryVersion() != null ? Strings.EngineNativeThere : Strings.EngineNativeMissing);
+        var engine = Choice([(GameEngine.Native, Strings.EngineNative), (GameEngine.CSharp, Strings.EngineCSharp)], s.Engine, chosen =>
+        {
+            s.Engine = chosen;
+            s.Save();
+        });
+
         var levelRow = Row(Strings.GraphicsLevel, Strings.GraphicsLevelHelp, level, levelHelp);
         var details = new List<Control>
         {
@@ -321,6 +329,7 @@ public sealed class SettingsView : UserControl
             Row(Strings.FsrSharpening, null, sharpness, sharpnessHelp),
             Row(Strings.Drawing, Strings.DrawingHelp, drawing, device),
             Row(Strings.FrameRate, null, pacing, paceHelp),
+            Row(Strings.Engine, Strings.EngineHelp, engine, engineNote),
         };
         List<Control> groups;
         if (PlayerPlatform.Touch)

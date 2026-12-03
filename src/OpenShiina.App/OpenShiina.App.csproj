@@ -1,4 +1,4 @@
-<Project Sdk="Microsoft.NET.Sdk">
+﻿<Project Sdk="Microsoft.NET.Sdk">
 
   <!-- The player on Avalonia, shared by every platform head (OpenShiina.Desktop for Windows,
        Linux and macOS; Android and iOS later): the game view and its host, the interpreter on
@@ -38,6 +38,7 @@
   <ItemGroup>
     <ProjectReference Include="..\OpenShiina.Core\OpenShiina.Core.csproj" />
     <ProjectReference Include="..\OpenShiina.Gpu\OpenShiina.Gpu.csproj" />
+    <ProjectReference Include="..\OpenShiina.Native\OpenShiina.Native.csproj" />
   </ItemGroup>
 
 </Project>

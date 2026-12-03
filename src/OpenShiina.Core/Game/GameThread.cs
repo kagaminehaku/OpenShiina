@@ -1,4 +1,4 @@
-// A game running: the interpreter on a thread of its own, so slow frames never hold up the
+﻿// A game running: the interpreter on a thread of its own, so slow frames never hold up the
 // window (its input, moving, resizing). It runs a frame (RunFrame: until the scripts show a
 // picture) at the pace the settings ask for (PlayerSettings.FramePacing):
 //   - the game's: up to 60 frames a second, or later when the scripts asked to sleep longer
@@ -22,7 +22,7 @@ using System.IO;
 
 namespace OpenShiina.Game;
 
-public sealed class GameThread : IDisposable
+public sealed class GameThread : IGameRunner
 {
     private readonly ScnVm m_vm;
     private readonly string m_saveFolder;
@@ -33,7 +33,7 @@ public sealed class GameThread : IDisposable
     private int m_readyPosted;
     private readonly ConcurrentQueue<Action<ScnVm>> m_events = new();
     // Schedule's steps not due yet: the frame (m_frames) each runs before, in the order given
-    private readonly List<(int Frame, Action<ScnVm> Do)> m_scheduled = new();
+    private readonly List<(int Frame, Action<IGameControl> Do)> m_scheduled = new();
     private SynchronizationContext? m_window;
     private volatile bool m_stop, m_finished, m_closed;
 
@@ -194,7 +194,7 @@ public sealed class GameThread : IDisposable
     /// runs, frame 1 the one after it, and so on (a step of a later frame never runs before one
     /// of an earlier frame, and steps of one frame run in the order given).
     /// </summary>
-    public void Schedule(params (int Frame, Action<ScnVm> Do)[] steps) => m_events.Enqueue(_ =>
+    public void Schedule(params (int Frame, Action<IGameControl> Do)[] steps) => m_events.Enqueue(_ =>
     {
         int now = m_frames;
         foreach (var (frame, step) in steps)

@@ -55,6 +55,15 @@ public enum FramePacing
     Display,
 }
 
+/// <summary>Which engine runs the games (docs/hybrid.md, step 4).</summary>
+public enum GameEngine
+{
+    /// <summary>The C++ engine (native/src, the Switch player's) where the player has its library, else the C# one.</summary>
+    Native,
+    /// <summary>The C# engine (OpenShiina.Core's interpreter), as before.</summary>
+    CSharp,
+}
+
 /// <summary>When the shared translations downloaded are brought up to date (SharedTranslations).</summary>
 public enum TranslationUpdates
 {
@@ -83,6 +92,13 @@ public sealed class PlayerSettings
 
     [JsonConverter(typeof(JsonStringEnumConverter<FramePacing>))]
     public FramePacing FramePacing { get; set; } = FramePacing.Game;
+
+    /// <summary>
+    /// The engine the player runs games on: the C++ one by default where its library is there; the
+    /// environment variable OPENSHIINA_ENGINE (cpp / cs) overrides it (tests).
+    /// </summary>
+    [JsonConverter(typeof(JsonStringEnumConverter<GameEngine>))]
+    public GameEngine Engine { get; set; } = GameEngine.Native;
 
     /// <summary>How the game's picture is scaled to the window (PictureScaling): FSR 1 sharpened by default, as on the Switch.</summary>
     [JsonConverter(typeof(JsonStringEnumConverter<Scaling>))]

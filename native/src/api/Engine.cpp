@@ -111,6 +111,8 @@ public:
 
     bool ReadLooseFile(const std::string& name, Bytes& data) override
     {
+        if (auto other = Translated(name))
+            return !other->empty() && Files::ReadAll(*other, data);
         auto path = m_data.LooseFile(Utf8(name));
         return path && Files::ReadAll(*path, data);
     }
@@ -118,6 +120,14 @@ public:
     // The size from the file system: the install checks ask for the archives' (gigabytes)
     std::optional<int64_t> LooseFileSize(const std::string& name) override
     {
+        if (auto other = Translated(name))
+        {
+            if (other->empty())
+                return std::nullopt;
+            std::error_code error;
+            auto size = std::filesystem::file_size(Files::ToPath(*other), error);
+            return error ? std::nullopt : std::optional<int64_t>(int64_t(size));
+        }
         Bytes bytes;
         if (Text::EqualsIgnoreCase(Utf8(name), "RIO.INI"))
             return ReadLooseFile(name, bytes) ? std::optional<int64_t>(int64_t(bytes.size())) : std::nullopt;
@@ -206,8 +216,32 @@ public:
             m_callbacks.show_pointer(m_callbacks.user, shown ? 1 : 0);
     }
 
+    /// os_set "translation": empty for the game folder's own translation folder, "none" for the game as
+    /// it shipped, or a folder to read the translation from (a shared one the player downloaded).
+    std::string Translation;
+
 private:
     std::string SavePath(const std::string& name) { return Files::Combine(m_saves, Files::FileName(Utf8(name))); }
+
+    /// A file of the game folder's translation folder as Translation has it: none when it is not one of
+    /// those or Translation is empty, an empty path when there is none to read.
+    std::optional<std::string> Translated(const std::string& name) const
+    {
+        if (Translation.empty())
+            return std::nullopt;
+        std::string utf8 = Utf8(name);
+        constexpr std::string_view prefix = "translation";
+        if (utf8.size() <= prefix.size() + 1 || !Text::EqualsIgnoreCase(utf8.substr(0, prefix.size()), prefix)
+            || (utf8[prefix.size()] != '\\' && utf8[prefix.size()] != '/'))
+            return std::nullopt;
+        if (Translation == "none")
+            return std::string();
+        std::string rest = utf8.substr(prefix.size() + 1);
+        for (char& c : rest)
+            if (c == '\\')
+                c = '/';
+        return Files::Combine(Translation, rest);
+    }
 
     game::GameData& m_data;
     std::string m_saves;
@@ -375,8 +409,15 @@ int32_t os_message(os_engine* engine, uint32_t message, intptr_t wparam, intptr_
             host.InFront = w != 0;
             vm.Notify(w != 0 ? ScnEvent::Activate : ScnEvent::Deactivate);
             return 1;
-        case ScnMessage::KeyDown:
         case ScnMessage::SysKeyDown:
+            // Alt+Enter: the scripts' full screen switch, as the C# players send it (ScnEvent)
+            if ((w & 0xFF) == 0x0D && (l & (1 << 29)) != 0)
+            {
+                vm.Notify(ScnEvent::ToggleFullScreen);
+                return 1;
+            }
+            [[fallthrough]];
+        case ScnMessage::KeyDown:
         case ScnMessage::KeyUp:
         case 0x0105:    // WM_SYSKEYUP
             host.Keys[w & 0xFF] = message == ScnMessage::KeyDown || message == ScnMessage::SysKeyDown;
@@ -479,6 +520,11 @@ int32_t os_set(os_engine* engine, const char* setting, const char* value)
     if (name == "background_load" && !engine->Started)
     {
         engine->Vm->LoadInBackground = on;
+        return 1;
+    }
+    if (name == "translation" && !engine->Started)
+    {
+        engine->Host->Translation = value;
         return 1;
     }
     if (name == "read_ahead" && !engine->Started)

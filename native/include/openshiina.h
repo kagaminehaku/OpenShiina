@@ -87,7 +87,8 @@ OS_API int32_t os_frame(os_engine* engine, uint32_t milliseconds);
 
 /* A window message as Windows numbers it: keys (WM_KEYDOWN, WM_KEYUP, WM_SYSKEYDOWN), the mouse
  * (WM_MOUSEMOVE, the buttons, WM_MOUSEWHEEL; points in pixels of the game's picture, as lParam
- * holds them), WM_ACTIVATEAPP (wParam 1 in front, 0 behind) and WM_CLOSE. The engine keeps the
+ * holds them), WM_ACTIVATEAPP (wParam 1 in front, 0 behind) and WM_CLOSE; WM_SYSKEYDOWN of Enter
+ * with Alt (lParam bit 29) is the scripts' full screen switch (Alt+Enter). The engine keeps the
  * keys and buttons held and the mouse's place from them (WM_MOUSEMOVE only moves it, as the C#
  * players never pass it to the scripts). Returns 1, or for WM_CLOSE 1 when the
  * game may close and 0 when its scripts keep it open (they ask first). */
@@ -106,7 +107,9 @@ OS_API void os_mix(os_engine* engine, float* samples, int32_t frames);
  *     decoded and always playing, the files read on the scripts' thread, so the same input gives
  *     the same frames on every run.
  *   "background_load" "0" / "1": the background loader on its own thread (default 1, the players').
- *   "read_ahead" "0" / "1": the files a scenario names read ahead (default 1). */
+ *   "read_ahead" "0" / "1": the files a scenario names read ahead (default 1).
+ *   "translation": "" the game folder's own translation folder (default), "none" the game as it
+ *     shipped, or a folder to read the translation's files from (a shared one the player downloaded). */
 OS_API int32_t os_set(os_engine* engine, const char* setting, const char* value);
 
 /* A text the engine has: "error" (the last error, with where in the scripts), "game" (the game's

@@ -1,4 +1,4 @@
-// The engine's SCN interpreter as the executable runs it (docs/engine-notes.md, sections 4 and 10).
+﻿// The engine's SCN interpreter as the executable runs it (docs/engine-notes.md, sections 4 and 10).
 //
 // 1,000 slots, each both a module and a task: "loadmod" puts a file's code in a slot and starts
 // it, "op_000C id, label" makes a slot of a label of the current module (the engine's script
@@ -204,7 +204,7 @@ public sealed class ScnOpCounts : IReadOnlyDictionary<int, long>
     System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
 }
 
-public sealed partial class ScnVm : IDisposable
+public sealed partial class ScnVm : IDisposable, IGameControl
 {
     public const int Slots = 1000, StackSize = 1000;
 

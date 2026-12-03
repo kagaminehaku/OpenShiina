@@ -12,8 +12,11 @@
     <RootNamespace>OpenShiina.Native</RootNamespace>
   </PropertyGroup>
 
-  <ItemGroup Condition="Exists('$(MSBuildThisFileDirectory)..\..\native\build-mingw\openshiina_engine.dll')">
-    <None Include="..\..\native\build-mingw\openshiina_engine.dll" Link="openshiina_engine.dll" CopyToOutputDirectory="PreserveNewest" Visible="false" />
+  <!-- (next to the program also in a single-file publish: a library bundled inside is not loaded
+       from there; the players' release zips hold it beside the .exe) -->
+  <ItemGroup Condition="Exists('$(MSBuildThisFileDirectory)..\..\native\build-mingw\openshiina_engine.dll') And ('$(RuntimeIdentifier)' == '' Or '$(RuntimeIdentifier)' == 'win-x64')">
+    <None Include="..\..\native\build-mingw\openshiina_engine.dll" Link="openshiina_engine.dll" CopyToOutputDirectory="PreserveNewest"
+          CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" Visible="false" />
   </ItemGroup>
 
 </Project>

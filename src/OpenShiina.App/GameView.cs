@@ -1,4 +1,4 @@
-// The player's one view, on every platform: first the home screen with the games of the library
+﻿// The player's one view, on every platform: first the home screen with the games of the library
 // (LibraryView; or the folder given on the command line), then the game's picture, scaled to the view with its
 // proportions kept as the setting "Scaling" says (GamePicture), black around it. Keyboard, mouse, touch and joystick go to the game's
 // InputState (fingers as GameView.Touch.cs makes them a mouse), and keys, buttons and the wheel to
@@ -445,7 +445,7 @@ public sealed partial class GameView : UserControl, IGameWindow
             GameSession session;
             try
             {
-                session = await Task.Run(() => new GameSession(data, this));
+                session = await Task.Run(() => new GameSession(data, this, needsInterpreter: PlayFrom != null || LineShown != null || ShowsLineIds));
             }
             catch
             {
@@ -515,7 +515,7 @@ public sealed partial class GameView : UserControl, IGameWindow
     private DispatcherTimer? m_joystickTimer;
 
     /// <summary>The game's translation was saved anew (OpenShiina Tools): the scenarios read from now on have it (ScnVm.ReloadTranslation).</summary>
-    public void ReloadTranslation() => m_session?.Schedule((0, vm => vm.ReloadTranslation()));
+    public void ReloadTranslation() => m_session?.Schedule((0, game => game.Interpreter?.ReloadTranslation()));
 
     /// <summary>The game's pace: the interpreter's new picture into the view.</summary>
     private void TakeNewFrame()
@@ -579,20 +579,24 @@ public sealed partial class GameView : UserControl, IGameWindow
     {
         if (PlayFrom is { } from)
         {
-            session.Schedule((0, vm => vm.PlayFrom(from.File, from.Line, from.Scenarios)));
+            session.Schedule((0, game => game.Interpreter?.PlayFrom(from.File, from.Line, from.Scenarios)));
             m_lineId.Text = string.Format(Strings.PlayFromHint, $"{from.File}:{from.Line}");
             m_lineId.IsVisible = true;
         }
         if (LineShown == null && !ShowsLineIds)
             return;
-        session.Schedule((0, vm => vm.LineShown += id => Dispatcher.UIThread.Post(() =>
+        session.Schedule((0, game =>
         {
-            if (m_session != session)
-                return;
-            m_lineId.Text = id;
-            m_lineId.IsVisible = ShowsLineIds;
-            LineShown?.Invoke(id);
-        })));
+            if (game.Interpreter is { } vm)
+                vm.LineShown += id => Dispatcher.UIThread.Post(() =>
+                {
+                    if (m_session != session)
+                        return;
+                    m_lineId.Text = id;
+                    m_lineId.IsVisible = ShowsLineIds;
+                    LineShown?.Invoke(id);
+                });
+        }));
     }
 
     public void ShowFrameRate(string text)

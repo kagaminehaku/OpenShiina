@@ -148,6 +148,28 @@ public sealed class ScnOpcodes
     /// <summary>The file (Data/ScnOps) of a table: ops_v236a is v2.47's with v2.34's 04BD.</summary>
     public static string TableFile(string name) => name == "ops_v236a" ? "ops_v247" : name;
 
+    /// <summary>
+    /// Every table (Data/ScnOps, kept in this assembly) written into <paramref name="folder"/> as
+    /// its .tsv file, for the C++ engine, which reads them from a folder; a file already the same is
+    /// left as it is.
+    /// </summary>
+    public static void WriteTables(string folder)
+    {
+        Directory.CreateDirectory(folder);
+        var assembly = Assembly.GetExecutingAssembly();
+        const string prefix = "OpenShiina.ScnOps.";
+        foreach (string name in assembly.GetManifestResourceNames().Where(n => n.StartsWith(prefix, StringComparison.Ordinal)))
+        {
+            using var stream = assembly.GetManifestResourceStream(name)!;
+            using var bytes = new MemoryStream();
+            stream.CopyTo(bytes);
+            string path = Path.Combine(folder, name[prefix.Length..]);
+            byte[] data = bytes.ToArray();
+            if (!File.Exists(path) || !File.ReadAllBytes(path).AsSpan().SequenceEqual(data))
+                File.WriteAllBytes(path, data);
+        }
+    }
+
     /// <summary>The text of that table as tools/ScnTools opscan wrote it (Data/ScnOps), for tools.</summary>
     public static string TableText(string version, string? game = null)
     {
