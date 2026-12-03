@@ -127,4 +127,6 @@ sealed class Host : INativeEngineHost
     public void Log(string line) => Console.WriteLine($"  {line}");
     public void SetTitle(string title) => Console.WriteLine($"  [title] {title}");
     public void SetFullScreen(bool fullScreen) => Console.WriteLine($"  [full screen] {fullScreen}");
+    public OpenShiina.Scripting.IScnFonts? Fonts { get; } =
+        Environment.GetEnvironmentVariable("BOOT_FONTS") == "skia" ? new OpenShiina.App.SkiaFonts() : null;
 }

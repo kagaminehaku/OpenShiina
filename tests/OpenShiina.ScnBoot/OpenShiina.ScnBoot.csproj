@@ -21,4 +21,11 @@
     <RuntimeHostConfigurationOption Include="System.Threading.ThreadPool.UnfairSemaphoreSpinLimit" Value="0" />
   </ItemGroup>
 
+  <!-- SkiaFonts, the players' fonts (BOOT_FONTS=skia): the text drawn on Linux too, as the players draw it -->
+  <ItemGroup>
+    <Compile Include="..\..\src\OpenShiina.App\SkiaFonts.cs" Link="SkiaFonts.cs" />
+    <PackageReference Include="SkiaSharp" Version="3.119.4" />
+    <PackageReference Include="SkiaSharp.NativeAssets.Linux" Version="3.119.4" />
+  </ItemGroup>
+
 </Project>

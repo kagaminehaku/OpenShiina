@@ -94,6 +94,12 @@ var vm = new ScnVm(ScnOpcodes.ForVersion(version, scheme.Name), host)
 foreach (var (key, set) in new (string, Action<int>)[] { ("WindowWidth", v => vm.ScreenWidth = v), ("WindowHeight", v => vm.ScreenHeight = v) })
     if (System.Text.RegularExpressions.Regex.Match(ini, $@"(?im)^{key}=(\d+)") is { Success: true } m)
         set(int.Parse(m.Groups[1].Value));
+// BOOT_DRAWTRACE=<file>: the drawing trace (OPENSHIINA_TRACE=draw's), written there when the run ends
+if (Environment.GetEnvironmentVariable("BOOT_DRAWTRACE") is { Length: > 0 } drawTrace)
+{
+    vm.Trace = new DrawTrace();
+    AppDomain.CurrentDomain.ProcessExit += (_, _) => vm.Trace.Save(drawTrace);
+}
 // SCNBOOT_VERIFY_NATIVE=1 checks every C# routine against its x86 code; =sig,sig... only those
 // whose signatures start so (the large zooms take long on the interpreter)
 string? verifyNative = Environment.GetEnvironmentVariable("SCNBOOT_VERIFY_NATIVE");
@@ -832,7 +838,8 @@ sealed class Host(GameData data, string saveFolder) : IScnHost
     public IScnMusic? Music => m_music ??= new TestMusic(() => Clock);
     private TestMusic? m_music;
 
-    public IScnFonts? Fonts { get; } = OperatingSystem.IsWindows() ? new OpenShiina.Platform.GdiFonts() : null;
+    public IScnFonts? Fonts { get; } = Environment.GetEnvironmentVariable("BOOT_FONTS") == "skia" ? (Environment.GetEnvironmentVariable("BOOT_FONTS_LOG") == "1" ? new LoggingFonts(new OpenShiina.App.SkiaFonts()) : new OpenShiina.App.SkiaFonts())
+        : OperatingSystem.IsWindows() ? new OpenShiina.Platform.GdiFonts() : null;
     public IScnShapes? Shapes { get; } = OperatingSystem.IsWindows() ? new OpenShiina.Platform.GdiShapes() : null;
 }
 
@@ -885,4 +892,28 @@ sealed class TestMusic(Func<uint> clock) : IScnMusic
     public void SetVolume(int stream, int volume) => Console.WriteLine($"  [music] volume {stream} {volume}");
     public bool IsPlaying(int stream) =>
         !m_playedAt.TryGetValue(stream, out uint at) || !m_lengths.TryGetValue(stream, out double ms) || clock() - at < ms;
+}
+
+// BOOT_FONTS_LOG=1: every font asked for and its ascent and cell, and every text measured, on stderr
+sealed class LoggingFonts(IScnFonts inner) : IScnFonts
+{
+    public int CreateFont(in ScnFontRequest request)
+    {
+        int id = inner.CreateFont(request);
+        var (w, h) = inner.TextExtent(id, [0x82, 0xA0]);
+        Console.Error.WriteLine($"[font] {id} {request} -> ascent {inner.Ascent(id)}, cell {h}, あ {w}");
+        return id;
+    }
+    public void DeleteFont(int font) => inner.DeleteFont(font);
+    public (int Width, int Height) TextExtent(int font, ReadOnlySpan<byte> text)
+    {
+        var r = inner.TextExtent(font, text);
+        Console.Error.WriteLine($"[extent] {font} {text.Length} bytes -> {r}");
+        return r;
+    }
+    public int Ascent(int font) => inner.Ascent(font);
+    public ScnGlyph Glyph(int font, int code) => inner.Glyph(font, code);
+    public IReadOnlyDictionary<int, string>? Gaiji { get => inner.Gaiji; set => inner.Gaiji = value; }
+    public IReadOnlyList<byte[]> FixedPitchJapaneseFaces() => inner.FixedPitchJapaneseFaces();
+    public int AddMemoryFonts(ReadOnlySpan<byte> file) => inner.AddMemoryFonts(file);
 }
