@@ -1,0 +1,26 @@
+# The files' form, for editors (Visual Studio, Rider, VS Code with its EditorConfig extension).
+# Line ends are .gitattributes' business: LF in the repository, what the system uses when checked out.
+root = true
+
+[*]
+charset = utf-8
+indent_style = space
+indent_size = 4
+insert_final_newline = true
+trim_trailing_whitespace = true
+
+# Projects, XML and YAML: 2 spaces
+[*.{csproj,props,targets,slnx,xml,axaml,resx,yml,yaml,json}]
+indent_size = 2
+
+# Markdown keeps two trailing spaces (a line break); the translations' tables are kept as written
+[*.md]
+trim_trailing_whitespace = false
+
+[shared-translations/**]
+trim_trailing_whitespace = false
+insert_final_newline = unset
+
+# Makefiles need tabs
+[{Makefile,*.mk}]
+indent_style = tab
