@@ -4,14 +4,19 @@ What changed in each release of OpenShiina, the newest first. The downloads are 
 [Releases](https://github.com/kagaminehaku/OpenShiina/releases) page; the state of every game is in
 [docs/compatibility.md](docs/compatibility.md).
 
-## Unreleased
+## 0.9.1 (2026-12-03)
 
 - **Shared translations hold no lines of the games**: they moved from `translations/` to
   `shared-translations/`, and `text.tsv`'s `original` column there is each line's fingerprint
   (`sha256:` and 16 hex digits) instead of the line. The players (C# and C++ engines) and
   OpenShiina Tools check a line against the game by either; exporting from the game in the
   Translation tab puts the lines back. `ScnTools fingerprint` turns a table's lines into
-  fingerprints. Players up to 0.9.0 keep the translations they downloaded, without updates.
+  fingerprints. Players up to 0.9.0 keep the translations they downloaded, without updates:
+  update to 0.9.1 for new shared translations and their updates.
+- **New shared translations**, each of the whole game: *Raillore no Ryakudatsusha* (Japanese DL
+  release) in English; *Aneiro*, *Bloody Rondo*, *Gensou no Idea*, *Shinigami no Testament*,
+  *Sorcery Jokers* and *The Pillagers of Raillore* (the English release) in Vietnamese (machine
+  translated, then edited). *Raillore no Ryakudatsusha*'s Vietnamese is edited now too.
 - **Linux builds get the C++ engine**: `libopenshiina_engine.so` was missing from the
   `linux-x64` packages and `windows-arm64` ones took the x64 DLL, so those players ran the C#
   engine; the library is now chosen by the package's platform.
@@ -21,6 +26,7 @@ What changed in each release of OpenShiina, the newest first. The downloads are 
   *Saimin Seikatsu*'s).
 - **Library**: a game whose drive is mounted after the player started shows again when the
   window comes back.
+- **Switch**: the homebrew menu shows the release's version (it said 0.1.0).
 
 ## 0.9.0 (2026-12-03)
 
