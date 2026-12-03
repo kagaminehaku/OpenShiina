@@ -347,8 +347,10 @@ struct SseScaleWork
     std::vector<int> ColX, RowY;
 };
 
-// Each core's source rows as floats
+// Each core's source rows as floats, the source row each place holds, and the destination row's rows
 thread_local std::vector<F4> t_sseLines;
+thread_local std::vector<int> t_sseHeld;
+thread_local std::vector<const F4*> t_sseLine;
 
 thread_local SseScaleWork t_sseScale;
 
@@ -422,22 +424,46 @@ bool ScnVm::Scale32Sse(int dst, int dstPitch, int dl, int dt, int dr, int db, in
     }
     // Rows are independent: they run on several cores (the result does not depend on it)
     ParallelRows::For(nr, int64_t(nr) * nc * 4, [&](int from, int to) {
+        // The source rows as floats: up to SharedLines kept from one destination row to the next
+        // (they share their boundary rows), each at a place of its own (source row % SharedLines)
+        constexpr int SharedLines = 4;
+        auto& converted = t_sseLines;
+        auto& held = t_sseHeld;
+        auto& line = t_sseLine;
+        held.assign(SharedLines, -1);
         for (int r = from; r < to; r++)
         {
             const auto& row = rows[size_t(r)];
             uint8_t* output = Bytes(dstRow + r * dstPitch, nc * 4);
-            int top = srcX + rowY[size_t(r)] * srcPitch;
+            int first = rowY[size_t(r)];
             // the destination row's source rows as floats
             int lines = ((row.Flags & 0x80) != 0 ? 1 : 0) + int(row.Count) + ((row.Flags & 0x40) != 0 ? 1 : 0);
-            auto& converted = t_sseLines;
-            if (converted.size() < size_t(lines) * size_t(width))
-                converted.resize(size_t(lines) * size_t(width));
+            bool shared = lines <= SharedLines;
+            size_t places = size_t(shared ? SharedLines : lines);
+            if (converted.size() < places * size_t(width))
+            {
+                converted.resize(places * size_t(width));
+                held.assign(SharedLines, -1);
+            }
+            line.resize(size_t(lines));
             for (int k = 0; k < lines; k++)
-                ConvertRow(Bytes(top + k * srcPitch, width * 4), width, converted.data() + size_t(k) * size_t(width));
+            {
+                int y = first + k, place = shared ? y % SharedLines : k;
+                F4* at = converted.data() + size_t(place) * size_t(width);
+                if (!shared || held[size_t(place)] != y)
+                {
+                    ConvertRow(Bytes(srcX + y * srcPitch, width * 4), width, at);
+                    if (shared)
+                        held[size_t(place)] = y;
+                }
+                line[size_t(k)] = at;
+            }
+            if (!shared)
+                held.assign(SharedLines, -1);
             if (row.Flags == 0xC0 && row.Count <= 1)
             {
-                const F4* r0 = converted.data();
-                const F4* r1 = r0 + width;
+                const F4* r0 = line[0];
+                const F4* r1 = line[1];
                 if (row.Count == 0)
                 {
                     // Rows 0xC0 with no whole row: across the two rows, column by column
@@ -471,7 +497,7 @@ bool ScnVm::Scale32Sse(int dst, int dstPitch, int dl, int dt, int dr, int db, in
                 {
                     // Rows 0xC0 with one whole row: across the three rows, column by column (the partial
                     // last column with the first two rows' weights swapped, as the x86 code has them)
-                    const F4* r2 = r1 + width;
+                    const F4* r2 = line[2];
                     float w0 = row.First, w2 = row.Last;
                     float whole0 = wholeX * w0, whole1 = wholeXY, whole2 = wholeX * w2;
                     for (int c = 0; c < nc; c++)
@@ -510,7 +536,6 @@ bool ScnVm::Scale32Sse(int dst, int dstPitch, int dl, int dt, int dr, int db, in
                     StorePixel(output, c, F4{});
                 continue;
             }
-            const F4* block = converted.data();
             float wholeFirst = wholeX * row.First, wholeLast = wholeX * row.Last;
             for (int c = 0; c < nc; c++)
             {
@@ -518,14 +543,11 @@ bool ScnVm::Scale32Sse(int dst, int dstPitch, int dl, int dt, int dr, int db, in
                 F4 acc;
                 size_t at = 0;
                 if ((row.Flags & 0x80) != 0)
-                {
-                    acc = AddRow(acc, block + at, colX[size_t(c)], col, row.First, wholeFirst);
-                    at += size_t(width);
-                }
-                for (uint32_t k = 0; k < row.Count; k++, at += size_t(width))
-                    acc = AddRow(acc, block + at, colX[size_t(c)], col, wholeY, wholeXY);
+                    acc = AddRow(acc, line[at++], colX[size_t(c)], col, row.First, wholeFirst);
+                for (uint32_t k = 0; k < row.Count; k++)
+                    acc = AddRow(acc, line[at++], colX[size_t(c)], col, wholeY, wholeXY);
                 if ((row.Flags & 0x40) != 0)
-                    acc = AddRow(acc, block + at, colX[size_t(c)], col, row.Last, wholeLast);
+                    acc = AddRow(acc, line[at], colX[size_t(c)], col, row.Last, wholeLast);
                 StorePixel(output, c, acc);
             }
         }
