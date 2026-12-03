@@ -224,11 +224,14 @@ jobs:
       SWITCH_PROD_KEYS: ${{ secrets.SWITCH_PROD_KEYS }}
     steps:
       # (git before the checkout, so that it is a repository; hacBrewPack is cloned too)
+      # The image has the Switch's packages already: pkg.devkitpro.org is asked only for one it
+      # lacks (it answered 403 to every request on 2026-12-03, and the v0.9.1 build stopped here)
       - name: Tools
         run: |
           apt-get update -qq
           apt-get install -y -qq --no-install-recommends git make gcc g++ libc6-dev cmake ninja-build ca-certificates
-          dkp-pacman -Sy --noconfirm --needed libnx deko3d uam switch-tools switch-cmake switch-pkg-config switch-sdl2 switch-freetype
+          pkgs="libnx deko3d uam switch-tools switch-cmake switch-pkg-config switch-sdl2 switch-freetype"
+          dkp-pacman -Q $pkgs || dkp-pacman -Sy --noconfirm --needed $pkgs
       - uses: actions/checkout@v4
       - name: Build
         run: |
