@@ -33,6 +33,23 @@ PC (Windows, Visual Studio 2026 with the C++ tools; CMake and Ninja come with it
 native\build-pc.cmd
 ```
 
+Linux (the engine library `libopenshiina_engine.so` the players load, and the PC tools: `scnboot`,
+`kernelcheck`, `gaijicheck`, `spacetest`, ...), with CMake and Ninja:
+
+```
+cmake -S native -B native/build-linux -G Ninja && cmake --build native/build-linux
+```
+
+or with g++ alone, where CMake is not installed (the sources and tools are read from
+`CMakeLists.txt`; run it again after a change and only what changed is built):
+
+```
+python3 native/build-linux.py
+```
+
+Both put the library in `native/build-linux`, where `dotnet build` / `dotnet publish -r linux-x64`
+of the player takes it from (`src/OpenShiina.Native/NativeEngine.targets`).
+
 Switch (devkitPro with `switch-dev`, run in its MSYS2 shell):
 
 ```
