@@ -365,5 +365,5 @@ FodyWeavers.xsd
 gdi-ellipse-check.txt
 gdi-ellipse-dump.txt.gz
 
-# translations/: folders named after games, some of whose names end with "~"
-!translations/*/
+# shared-translations/: folders named after games, some of whose names end with "~"
+!shared-translations/*/
