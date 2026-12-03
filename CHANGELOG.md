@@ -4,6 +4,36 @@ What changed in each release of OpenShiina, the newest first. The downloads are 
 [Releases](https://github.com/kagaminehaku/OpenShiina/releases) page; the state of every game is in
 [docs/compatibility.md](docs/compatibility.md).
 
+## 0.9.0 (2026-12-03)
+
+- **The players run games on the C++ engine** (Windows x64/ARM64, Linux x64, Android): the same
+  core as the Switch player, behind a C API (`openshiina_engine`), with text drawn by the player's
+  own SkiaFonts so desktop and phones match the C# engine. **Settings > Engine** chooses between
+  the C++ engine (default) and the C# engine, and the player falls back to C# when the library is
+  missing or refuses a game (OpenShiina Tools stays on C#).
+- **Windows on ARM downloads (`windows-arm64.zip`)**: native ARM64 builds of both the player and
+  OpenShiina Tools; the updater chooses the ARM64 package on Windows on ARM, also when updating
+  from the x64 build running emulated.
+- **C++ core pixel routines faster** (SSE2 / AVX2 on x86, NEON on ARM; swept across the library
+  with `OPENSHIINA_VERIFY_VECTORS=1` and 0 differences):
+  - `scale32` (MMX builds): *Can Fes!* 21.5 s -> 4.1 s.
+  - `scale32` (SSE2 builds): *Sorcery Jokers* 3.39 s -> 2.94 s.
+  - `subpixel32`: *Sorcery Jokers* 1.46 s -> 0.47 s.
+  - `blur32`: *Raillore* 290 ms -> 190 ms.
+  - `04C4` sprites on x86 (SSSE3 / AVX2): *Raillore* split screen 8.2 s -> 5.0 s; `0562` over: -29%.
+- **Raillore no Ryakudatsusha (JP)**: `CHAP3_ACT4_EPI3` plays through out of the box (the player
+  gives the later build's 550 MB picture arena when `RIO.INI` does not set
+  `Opt_RealMemorySize_Free`).
+- **C++ core**: blank S25 surfaces up to 1 GB (*Sorcery Jokers* `A019`), `SchemeDetector`,
+  `Play from here` / line reporting, and `scnboot` sweeps.
+- **Shared translations**: all 11 GRAND†CROSS games in both Vietnamese and English (*Re: Rem Plus*,
+  *Oreimo Plus*, *Kuroneko Plus*, *Nyaru Plus*, *Sena Plus*, *Azu Plus*, *Homu Plus*, *Maki Fes!*,
+  *Yuru Plus*, *Rikka Plus*, *Ero-On!*), *Classmate no Okaa-san* and *Toriko no Chigiri* in both
+  Vietnamese and English, and 11 more games in English (*Boku Igai no Otoko o Shiranai Kanojo*,
+  *Chikan Circle 2*, *Danchi Wife*, *Helter Skelter*, *Najimi no Oba-chan*, *Niizuma to
+  Yuukaihan*, *ONE☆BOKU Faraway so close!*, *Otome Juurin Yuugi*, *Ran→Sem*, *Tanetsuke Mura*,
+  *Tojita Sekai no Tori Colony*).
+
 ## 0.8.9 (2026-12-02)
 
 - **Raillore no Ryakudatsusha in Vietnamese, the whole game**: the shared translation now covers
