@@ -38,7 +38,17 @@ std::FILE* Open(const std::string& path, const char* mode)
     std::wstring wmode(mode, mode + std::char_traits<char>::length(mode));
     return _wfopen(ToPath(path).c_str(), wmode.c_str());
 #else
-    return std::fopen(path.c_str(), mode);
+    // A folder opens as a file here (not on Windows), its size from the end anything (2^63 - 1 on
+    // ext4): Aneiro's look for a save of no name, the saves' folder, asked for that much memory
+    std::FILE* file = std::fopen(path.c_str(), mode);
+    struct stat st;
+    if (file && fstat(fileno(file), &st) == 0 && S_ISDIR(st.st_mode))
+    {
+        std::fclose(file);
+        errno = EISDIR;
+        return nullptr;
+    }
+    return file;
 #endif
 }
 
