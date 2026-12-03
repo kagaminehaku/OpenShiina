@@ -24,6 +24,17 @@ uint8_t BlurByte(float f)
     return uint8_t(std::clamp(value, 0, 255));
 }
 
+/// The same for a sum known to be 0 to 255 (r + 1)^2 with (r + 1)^2 255 under 2^31 (every radius
+/// under 2900): in range, so no check - the compiler makes the column loop vectors.
+inline uint8_t BlurByteInRange(float f)
+{
+    int value = int(f);
+    return uint8_t(value > 255 ? 255 : value);
+}
+
+/// Whether the sums of radius r stay in range (BlurByteInRange).
+bool SumsInRange(int r) { return r < 2900; }
+
 /// One line of n pixels (4 lanes each) through the tent filter of radius r.
 void BlurLine(const std::vector<int>& line, int n, int r, uint8_t* output, std::vector<int>& ring)
 {
@@ -76,7 +87,7 @@ void BlurLine(const std::vector<int>& line, int n, int r, uint8_t* output, std::
             head = 0;
         // truncated, saturated (lanes are 0 to 255 * (r + 1)^2: in range)
         for (int l = 0; l < 4; l++)
-            output[x * 4 + l] = BlurByte(float(s1[l]) * scale);
+            output[x * 4 + l] = SumsInRange(r) ? BlurByteInRange(float(s1[l]) * scale) : BlurByte(float(s1[l]) * scale);
         int* leaving = &ring[size_t(leave) * 4];
         const int* t = &ring[size_t(head) * 4];
         for (int l = 0; l < 4; l++)
@@ -195,9 +206,14 @@ void ScnVm::BlurColumns(int dst, int stride, int first, int end, int h, int r)
             head = 0;
         uint8_t* output = Bytes(dst + y * stride, lanes);
         size_t leaveAt = size_t(leave) * size_t(lanes), headAt = size_t(head) * size_t(lanes);
+        if (SumsInRange(r))
+            for (size_t i = 0; i < size_t(lanes); i++)
+                output[i] = BlurByteInRange(float(s1[i]) * scale);
+        else
+            for (size_t i = 0; i < size_t(lanes); i++)
+                output[i] = BlurByte(float(s1[i]) * scale);
         for (size_t i = 0; i < size_t(lanes); i++)
         {
-            output[i] = BlurByte(float(s1[i]) * scale);
             s1[i] -= s2[i];
             s2[i] -= ring[leaveAt + i];
             ring[leaveAt + i] = incoming[i];
