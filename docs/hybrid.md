@@ -192,6 +192,37 @@ players can run either while the move is checked.
   ended; docs (engine-notes.md, adding-a-game.md, the README) on the C++ core. The tools moved
   by then keep working; one not moved yet is moved before the C# engine goes.
 
+## Room for a second engine
+
+Nothing of the players is ShiinaRio's own but the engine; to put another engine next to it these
+places, which take ShiinaRio for granted, are made neutral (the first two are best done with
+step 4, before the players depend on the API as it is):
+
+1. **The players' boundary**: GameThread and GameSession hold the ScnVm itself (`Schedule(Action<ScnVm>)`),
+   GameView calls `ReloadTranslation`, `PlayFrom` and `LineShown` on it. An `IEngine` instead: a frame,
+   input, the picture and its changed area, the sound mixed, settings, shut down; what only some
+   engines have (translations, going to a scenario's line, gaiji) as optional abilities the
+   players ask for and hide when missing.
+2. **The C API** (`openshiina.h`): `os_create` takes a ShiinaRio game folder; it should find the
+   engine (or be told it). Input as Win32 window messages (`os_message`) can stay the common
+   language: most Japanese visual novel engines are Win32 games.
+3. **Recognising games**: `GameLibrary.Identify` wants .WAR archives, an .exe and a scheme
+   (FormatManager, SchemeDetector). Engines registered as providers that each claim a folder;
+   `library.json` gets an `Engine` field (none: ShiinaRio).
+4. **The shared pieces named after it**: IScnHost (files, sound, movies), IScnFonts and ScnGaiji
+   (GDI's terms, Shift-JIS), ParallelRows, IScnAccelerator, the performance meter: neutral names,
+   the ShiinaRio-only parts split off.
+5. **Translations, tools, checks, saves, docs**: translations key lines as `PRO01_01.TXT:25` with
+   names.tsv and Shift-JIS (the shared catalogue needs an engine field, each engine its line
+   format); OpenShiina Tools opens and repacks WARC only (an archive interface); ScnBoot,
+   sweep.ps1, newgame.ps1 and ScnTools are ShiinaRio's (a new engine needs its own run harness;
+   screencompare.py serves any); saves are under `scn/<game>`; compatibility.md, engine-notes.md
+   and adding-a-game.md become per engine.
+
+A new engine is written in C++ behind the same C API (the plan's "every core component C++"), so
+the Switch, the PC and phones get it at once. What it is decides the interface's details: Win32
+input or not, its archives, its scripts' text encoding.
+
 ## Open choices
 
 - ~~The Windows compiler~~: decided, MinGW UCRT64 (GCC, as the Switch's devkitA64 and Linux; g++
