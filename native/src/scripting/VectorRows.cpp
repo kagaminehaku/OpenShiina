@@ -734,6 +734,317 @@ void MaskByte0(Simd::Level level, uint8_t* row, const uint8_t* mask, int bytes)
     }
 }
 
+// ---- scale32's columns (ScnVm.Scale32.cpp) ----
+
+namespace {
+
+void ScaleColumnsPlain(int from, int to, const int* shape, const ScaleKind* kinds, int count, uint8_t* out)
+{
+    for (int c = from; c < to; c++)
+    {
+        int f = shape[4 * c], a = shape[4 * c + 1], b = shape[4 * c + 2];
+        uint16_t acc[4] = {};
+        for (int k = 0; k < count; k++)
+        {
+            const ScaleKind& kind = kinds[k];
+            uint32_t first = uint16_t(kind.Weights[2 * c]), last = uint16_t(kind.Weights[2 * c + 1]), full = kind.Whole;
+            for (int i = 0; i < 4; i++)
+            {
+                uint32_t whole = 0;
+                for (int x = a; x < b; x++)
+                    whole += kind.Lanes[4 * x + i];
+                acc[i] = uint16_t(acc[i] + kind.Lanes[4 * f + i] * first + (whole & 0xFFFF) * full + kind.Lanes[4 * b + i] * last);
+            }
+        }
+        for (int i = 0; i < 4; i++)
+            out[4 * c + i] = uint8_t(acc[i] >> 8);
+    }
+}
+
+void SumRowPlain(const uint8_t* row, int bytes, uint16_t* sum, uint8_t* mask)
+{
+    for (int i = 0; i < bytes; i++)
+    {
+        sum[i] = uint16_t(sum[i] + row[i]);
+        mask[i] &= row[i];
+    }
+}
+
+/// The words, and into all / any the AND and the OR of each fourth byte's "is 0xFF".
+void WidenBytesPlain(const uint8_t* in, int bytes, uint16_t* out, bool& all, bool& any)
+{
+    for (int i = 0; i < bytes; i++)
+    {
+        out[i] = in[i];
+        if ((i & 3) == 3)
+        {
+            all &= in[i] == 0xFF;
+            any |= in[i] == 0xFF;
+        }
+    }
+}
+
+#ifdef OPENSHIINA_VECTORS
+
+/// L / 8 columns a step (a column's four words loaded as one 64-bit lane).
+template <int L>
+[[gnu::always_inline]] inline int ScaleColumnsVectors(int from, int to, const int* shape, const ScaleKind* kinds, int count, uint8_t* out)
+{
+    using U16 = typename Simd::Lanes<L>::U16;
+    typedef uint64_t U64 __attribute__((vector_size(L)));
+    typedef uint8_t Half __attribute__((vector_size(L / 2)));
+    constexpr int Columns = L / 8;
+    // (the lanes are put together here, in the function built for the vectors: a lambda returning a
+    // 32-byte vector would be built without AVX)
+    int c = from;
+    for (; c + Columns <= to; c += Columns)
+    {
+        const int* s = shape + 4 * c;
+        U16 acc = {};
+        for (int k = 0; k < count; k++)
+        {
+            const uint16_t* lanes = kinds[k].Lanes;
+            const uint16_t* prefix = kinds[k].Prefix;
+            const uint64_t* weights = kinds[k].Weights + 2 * c;
+            uint64_t f[Columns], l[Columns], pa[Columns], pb[Columns], fw[Columns], lw[Columns];
+            for (int j = 0; j < Columns; j++)
+            {
+                const int* sj = s + 4 * j;
+                std::memcpy(&f[j], lanes + 4 * sj[0], 8);
+                std::memcpy(&l[j], lanes + 4 * sj[2], 8);
+                std::memcpy(&pa[j], prefix + 4 * sj[1], 8);
+                std::memcpy(&pb[j], prefix + 4 * sj[2], 8);
+                fw[j] = weights[2 * j];
+                lw[j] = weights[2 * j + 1];
+            }
+            U64 vf, vl, va, vb, wf, wl;
+            if constexpr (Columns == 2)
+            {
+                vf = U64{f[0], f[1]};
+                vl = U64{l[0], l[1]};
+                va = U64{pa[0], pa[1]};
+                vb = U64{pb[0], pb[1]};
+                wf = U64{fw[0], fw[1]};
+                wl = U64{lw[0], lw[1]};
+            }
+            else
+            {
+                vf = U64{f[0], f[1], f[2], f[3]};
+                vl = U64{l[0], l[1], l[2], l[3]};
+                va = U64{pa[0], pa[1], pa[2], pa[3]};
+                vb = U64{pb[0], pb[1], pb[2], pb[3]};
+                wf = U64{fw[0], fw[1], fw[2], fw[3]};
+                wl = U64{lw[0], lw[1], lw[2], lw[3]};
+            }
+            acc += (U16)vf * (U16)wf + ((U16)vb - (U16)va) * kinds[k].Whole + (U16)vl * (U16)wl;
+        }
+        Half r = __builtin_convertvector(acc >> 8, Half);
+        std::memcpy(out + 4 * c, &r, L / 2);
+    }
+    return c;
+}
+
+template <int L>
+[[gnu::always_inline]] inline int SumRowVectors(const uint8_t* row, int bytes, uint16_t* sum, uint8_t* mask)
+{
+    using U8 = typename Simd::Lanes<L>::U8;
+    using Wide = typename Simd::Lanes<L>::Wide16;
+    int i = 0;
+    for (; i + L <= bytes; i += L)
+    {
+        U8 v, m;
+        Wide s;
+        std::memcpy(&v, row + i, L);
+        std::memcpy(&m, mask + i, L);
+        std::memcpy(&s, sum + i, 2 * L);
+        s += __builtin_convertvector(v, Wide);
+        m &= v;
+        std::memcpy(sum + i, &s, 2 * L);
+        std::memcpy(mask + i, &m, L);
+    }
+    return i;
+}
+
+template <int L>
+[[gnu::always_inline]] inline int WidenBytesVectors(const uint8_t* in, int bytes, uint16_t* out, bool& all, bool& any)
+{
+    using U8 = typename Simd::Lanes<L>::U8;
+    using Wide = typename Simd::Lanes<L>::Wide16;
+    U8 every, some = {};
+    std::memset(&every, 0xFF, L);
+    int i = 0;
+    for (; i + L <= bytes; i += L)
+    {
+        U8 v;
+        std::memcpy(&v, in + i, L);
+        Wide w = __builtin_convertvector(v, Wide);
+        std::memcpy(out + i, &w, 2 * L);
+        U8 full = (U8)(v == 0xFF);
+        every &= full;
+        some |= full;
+    }
+    uint8_t e[L], s[L];
+    std::memcpy(e, &every, L);
+    std::memcpy(s, &some, L);
+    if (i > 0)
+        for (int k = 3; k < L; k += 4)
+        {
+            all &= e[k] != 0;
+            any |= s[k] != 0;
+        }
+    return i;
+}
+
+#ifdef OPENSHIINA_AVX2
+[[gnu::target("avx2")]] int ScaleColumnsAvx2(int from, int to, const int* shape, const ScaleKind* kinds, int count, uint8_t* out)
+{
+    return ScaleColumnsVectors<32>(from, to, shape, kinds, count, out);
+}
+[[gnu::target("avx2")]] int SumRowAvx2(const uint8_t* row, int bytes, uint16_t* sum, uint8_t* mask)
+{
+    return SumRowVectors<32>(row, bytes, sum, mask);
+}
+[[gnu::target("avx2")]] int WidenBytesAvx2(const uint8_t* in, int bytes, uint16_t* out, bool& all, bool& any)
+{
+    return WidenBytesVectors<32>(in, bytes, out, all, any);
+}
+#endif
+
+#endif
+
+void ScaleColumnsRun(Simd::Level level, int from, int to, const int* shape, const ScaleKind* kinds, int count, uint8_t* out)
+{
+    int done = from;
+#ifdef OPENSHIINA_AVX2
+    if (level == Simd::Level::Avx2)
+        done = ScaleColumnsAvx2(from, to, shape, kinds, count, out);
+    else
+#endif
+#ifdef OPENSHIINA_VECTORS
+        if (level != Simd::Level::Plain)
+        done = ScaleColumnsVectors<16>(from, to, shape, kinds, count, out);
+#endif
+    (void)level;
+    ScaleColumnsPlain(done, to, shape, kinds, count, out);
+}
+
+void SumRowRun(Simd::Level level, const uint8_t* row, int bytes, uint16_t* sum, uint8_t* mask)
+{
+    int done = 0;
+#ifdef OPENSHIINA_AVX2
+    if (level == Simd::Level::Avx2)
+        done = SumRowAvx2(row, bytes, sum, mask);
+    else
+#endif
+#ifdef OPENSHIINA_VECTORS
+        if (level != Simd::Level::Plain)
+        done = SumRowVectors<16>(row, bytes, sum, mask);
+#endif
+    (void)level;
+    SumRowPlain(row + done, bytes - done, sum + done, mask + done);
+}
+
+int WidenBytesRun(Simd::Level level, const uint8_t* in, int bytes, uint16_t* out)
+{
+    bool all = true, any = false;
+    int done = 0;
+#ifdef OPENSHIINA_AVX2
+    if (level == Simd::Level::Avx2)
+        done = WidenBytesAvx2(in, bytes, out, all, any);
+    else
+#endif
+#ifdef OPENSHIINA_VECTORS
+        if (level != Simd::Level::Plain)
+        done = WidenBytesVectors<16>(in, bytes, out, all, any);
+#endif
+    (void)level;
+    WidenBytesPlain(in + done, bytes - done, out + done, all, any);
+    std::memset(out + bytes, 0, 4 * sizeof(uint16_t));
+    return (all ? AllOpaque : 0) | (any ? 0 : NoneOpaque);
+}
+
+} // namespace
+
+bool Verifying() { return Verify(); }
+
+void ScaleColumns(Simd::Level level, int from, int to, const int* shape, const ScaleKind* kinds, int count, uint8_t* out)
+{
+    if (to <= from)
+        return;
+    ScaleColumnsRun(level, from, to, shape, kinds, count, out);
+    if (Verify() && level != Simd::Level::Plain)
+    {
+        std::vector<uint8_t> plain(size_t(to) * 4);
+        ScaleColumnsPlain(from, to, shape, kinds, count, plain.data());
+        if (std::memcmp(plain.data() + 4 * from, out + 4 * from, size_t(to - from) * 4) != 0)
+        {
+            Differs("scale32 columns", level, (to - from) * 4);
+            std::memcpy(out + 4 * from, plain.data() + 4 * from, size_t(to - from) * 4);
+        }
+    }
+}
+
+void ScalePrefix(const uint16_t* lanes, int pixels, uint16_t* prefix)
+{
+#ifdef OPENSHIINA_VECTORS
+    typedef uint16_t Pixel __attribute__((vector_size(8)));
+    Pixel sum = {};
+    std::memcpy(prefix, &sum, 8);
+    for (int x = 0; x < pixels; x++)
+    {
+        Pixel p;
+        std::memcpy(&p, lanes + 4 * x, 8);
+        sum += p;
+        std::memcpy(prefix + 4 * (x + 1), &sum, 8);
+    }
+#else
+    uint16_t sum[4] = {};
+    std::memcpy(prefix, sum, 8);
+    for (int x = 0; x < pixels; x++)
+        for (int i = 0; i < 4; i++)
+            prefix[4 * (x + 1) + i] = sum[i] = uint16_t(sum[i] + lanes[4 * x + i]);
+#endif
+}
+
+void SumRow(Simd::Level level, const uint8_t* row, int bytes, uint16_t* sum, uint8_t* mask)
+{
+    std::vector<uint16_t> plainSum;
+    std::vector<uint8_t> plainMask;
+    if (Verify() && level != Simd::Level::Plain)
+    {
+        plainSum.assign(sum, sum + std::max(bytes, 0));
+        plainMask.assign(mask, mask + std::max(bytes, 0));
+    }
+    SumRowRun(level, row, bytes, sum, mask);
+    if (!plainSum.empty())
+    {
+        SumRowRun(Simd::Level::Plain, row, bytes, plainSum.data(), plainMask.data());
+        if (std::memcmp(plainSum.data(), sum, plainSum.size() * sizeof(uint16_t)) != 0 || std::memcmp(plainMask.data(), mask, plainMask.size()) != 0)
+        {
+            Differs("scale32 sum", level, bytes);
+            std::memcpy(sum, plainSum.data(), plainSum.size() * sizeof(uint16_t));
+            std::memcpy(mask, plainMask.data(), plainMask.size());
+        }
+    }
+}
+
+int WidenBytes(Simd::Level level, const uint8_t* in, int bytes, uint16_t* out)
+{
+    int opaque = WidenBytesRun(level, in, bytes, out);
+    if (Verify() && level != Simd::Level::Plain)
+    {
+        std::vector<uint16_t> plain(size_t(bytes) + 4);
+        int plainOpaque = WidenBytesRun(Simd::Level::Plain, in, bytes, plain.data());
+        if (plainOpaque != opaque || std::memcmp(plain.data(), out, plain.size() * sizeof(uint16_t)) != 0)
+        {
+            Differs("scale32 widen", level, bytes);
+            std::memcpy(out, plain.data(), plain.size() * sizeof(uint16_t));
+            opaque = plainOpaque;
+        }
+    }
+    return opaque;
+}
+
 } // namespace VectorRows
 
 } // namespace openshiina::scripting

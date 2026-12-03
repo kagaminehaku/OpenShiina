@@ -39,10 +39,13 @@
 #include "scripting/ParallelRows.h"
 
 #include <algorithm>
+#include <atomic>
+#include <cstdio>
 #include <cstring>
 #include <optional>
 
 #include "scripting/ScaleDivider.h"
+#include "scripting/VectorRows.h"
 
 namespace openshiina::scripting {
 
@@ -413,11 +416,7 @@ private:
 /// Adds a row of bytes to 16-bit sums (wrapping) and ANDs it into a mask.
 void AddRow(const uint8_t* row, size_t length, std::vector<uint16_t>& sum, std::vector<uint8_t>& and_)
 {
-    for (size_t i = 0; i < length; i++)
-    {
-        sum[i] = uint16_t(sum[i] + row[i]);
-        and_[i] &= row[i];
-    }
+    VectorRows::SumRow(Simd::Best(), row, int(length), sum.data(), and_.data());
 }
 
 /// The tables, kept from call to call (a zoomed scene scales the same rectangles every frame).
@@ -426,11 +425,118 @@ struct Scale32Work
     std::vector<ScaleEntry> Rows, Columns;
     std::vector<int> ColShape, RowY;
     std::vector<uint32_t> ColWx;
+    // The vectors' column weights (ScaleVectorRow): for each row weight the rows have, every column's
+    // first and last weights spread to four words; each row's table for its first and last row, and
+    // the whole rows'
+    std::vector<std::vector<uint64_t>> Weights;
+    std::vector<uint32_t> WeightOf;
+    std::vector<int> RowFirstTable, RowLastTable;
+    int WholeTable = 0;
+};
+
+/// The columns from 1 on of a destination row of ScaleRowDirect as vectors (VectorRows::ScaleColumns):
+/// the same sums; the fourth byte 0xFF where every source pixel counted is opaque, as there. Column 0
+/// keeps ScaleRowDirect (Can Fes!'s and Entremets' quirks are its alone).
+struct ScaleVectorRow
+{
+    std::vector<uint16_t> FirstLanes, LastLanes, FirstPrefix, SumPrefix, LastPrefix;
+
+    /// first / sum / last: the kinds of source rows there are (null: none), each with its column
+    /// weights (Scale32Work::Weights) and whole weight.
+    void Run(Simd::Level level, const uint8_t* first, const uint64_t* firstWeights, uint16_t firstWhole, const uint16_t* sum, const uint8_t* and_,
+             const uint64_t* sumWeights, uint16_t sumWhole, const uint8_t* last, const uint64_t* lastWeights, uint16_t lastWhole,
+             const std::vector<int>& shape, bool skipShared, int width, uint8_t* output, size_t nc)
+    {
+        int bytes = width * 4;
+        VectorRows::ScaleKind kinds[3];
+        int count = 0;
+        // every kind's pixels opaque, or none (the fourth byte then needs no pixel read)
+        bool allOpaque = true, noneOpaque = true;
+        auto kindOf = [&](const uint16_t* lanes, std::vector<uint16_t>& prefix, const uint64_t* weights, uint16_t whole) {
+            prefix.resize(size_t(bytes) + 4);
+            VectorRows::ScalePrefix(lanes, width, prefix.data());
+            kinds[count++] = {lanes, prefix.data(), weights, whole};
+        };
+        auto widen = [&](const uint8_t* row, std::vector<uint16_t>& lanes) {
+            lanes.resize(size_t(bytes) + 4);
+            int alpha = VectorRows::WidenBytes(level, row, bytes, lanes.data());
+            allOpaque &= (alpha & VectorRows::AllOpaque) != 0;
+            noneOpaque &= (alpha & VectorRows::NoneOpaque) != 0;
+        };
+        if (first)
+        {
+            widen(first, FirstLanes);
+            kindOf(FirstLanes.data(), FirstPrefix, firstWeights, firstWhole);
+        }
+        if (sum)
+        {
+            bool all = true, any = false;
+            for (int i = 3; i < bytes; i += 4)
+            {
+                all &= and_[i] == 0xFF;
+                any |= and_[i] == 0xFF;
+            }
+            allOpaque &= all;
+            noneOpaque &= !any;
+            kindOf(sum, SumPrefix, sumWeights, sumWhole);
+        }
+        if (last)
+        {
+            widen(last, LastLanes);
+            kindOf(LastLanes.data(), LastPrefix, lastWeights, lastWhole);
+        }
+        VectorRows::ScaleColumns(level, 1, int(nc), shape.data(), kinds, count, output);
+        // the fourth byte: 0xFF where no source pixel counted is clear
+        if (allOpaque)
+        {
+            for (size_t c = 1; c < nc; c++)
+                output[c * 4 + 3] = 0xFF;
+            return;
+        }
+        if (noneOpaque)
+        {
+            // every pixel counted is clear: 0xFF only where a column counts none
+            bool partly = first || last;
+            for (size_t c = 1; c < nc; c++)
+            {
+                int a = shape[4 * c + 1], b = shape[4 * c + 2], flags = shape[4 * c + 3];
+                bool some = b > a || (flags & 0x40) != 0;
+                bool counted = (sum && (some || (flags & 0x80) != 0)) || (partly && (some || ((flags & 0x80) != 0 && !skipShared)));
+                if (!counted)
+                    output[c * 4 + 3] = 0xFF;
+            }
+            return;
+        }
+        auto clearBytes = [](const uint8_t* row) { return [row](int x) { return row[4 * x + 3] != 0xFF ? 1 : 0; }; };
+        auto clearAnd = [and_](int x) { return and_[4 * x + 3] != 0xFF ? 1 : 0; };
+        for (size_t c = 1; c < nc; c++)
+        {
+            int f = shape[4 * c], a = shape[4 * c + 1], b = shape[4 * c + 2], flags = shape[4 * c + 3];
+            int nonOpaque = 0;
+            auto add = [&](auto clear, bool skip) {
+                if ((flags & 0x80) != 0 && !skip)
+                    nonOpaque += clear(f);
+                for (int x = a; x < b; x++)
+                    nonOpaque += clear(x);
+                if ((flags & 0x40) != 0)
+                    nonOpaque += clear(b);
+            };
+            if (first)
+                add(clearBytes(first), skipShared);
+            if (sum)
+                add(clearAnd, false);
+            if (last)
+                add(clearBytes(last), skipShared);
+            if (nonOpaque == 0)
+                output[c * 4 + 3] = 0xFF;
+        }
+    }
 };
 
 /// The buffers of one thread's rows.
 struct Scale32Rows
 {
+    ScaleVectorRow Vectors;
     std::vector<uint16_t> Sum;
     std::vector<uint8_t> And;
     ScaleRow First, Whole, Last;
@@ -603,10 +709,47 @@ bool ScnVm::Scale32(int dst, int dstPitch, int dl, int dt, int dr, int db, int s
     // is written, ScaleRowDirect; else each row's parts made before it is written)
     int64_t sourceEnd = int64_t(srcX) + int64_t(work.RowY[nr]) * srcPitch + bytes, targetEnd = int64_t(dstRow) + int64_t(nr) * dstPitch;
     bool direct = srcPitch > 0 && dstPitch > 0 && (sourceEnd <= dstRow || targetEnd <= srcX);
-    // Rows are independent: they run on several cores (the result does not depend on it)
-    ParallelRows::For(int(nr), int64_t(nr) * int64_t(nc), [&](int from, int to) {
+    Simd::Level level = Simd::Best();
+    if (direct && level != Simd::Level::Plain && nc > 1)
+    {
+        work.WeightOf.clear();
+        work.RowFirstTable.assign(nr, 0);
+        work.RowLastTable.assign(nr, 0);
+        auto table = [&](uint32_t wy) {
+            for (size_t i = 0; i < work.WeightOf.size(); i++)
+                if (work.WeightOf[i] == wy)
+                    return int(i);
+            size_t i = work.WeightOf.size();
+            work.WeightOf.push_back(wy);
+            if (work.Weights.size() <= i)
+                work.Weights.resize(i + 1);
+            auto& w = work.Weights[i];
+            w.resize(nc * 2);
+            constexpr uint64_t Spread = 0x0001000100010001ull;
+            for (size_t c = 0; c < nc; c++)
+            {
+                int flags = work.ColShape[4 * c + 3];
+                w[2 * c] = (flags & 0x80) != 0 ? ScaleWeight(work.ColWx[2 * c], wy) * Spread : 0;
+                w[2 * c + 1] = (flags & 0x40) != 0 ? ScaleWeight(work.ColWx[2 * c + 1], wy) * Spread : 0;
+            }
+            return int(i);
+        };
+        work.WholeTable = table(fullRow);
+        for (size_t r = 0; r < nr; r++)
+        {
+            if ((rows[r].Flags & 0x80) != 0)
+                work.RowFirstTable[r] = table(rows[r].First);
+            if ((rows[r].Flags & 0x40) != 0)
+                work.RowLastTable[r] = table(rows[r].Last);
+        }
+    }
+    // Rows are independent: they run on several cores (the result does not depend on it). The work is
+    // the source's pixels as much as the destination's (a whole screen from one twice its size: 1.9
+    // million read for 480,000 written)
+    ParallelRows::For(int(nr), std::max(int64_t(nr) * int64_t(nc), int64_t(width) * int64_t(work.RowY[nr])), [&](int from, int to) {
         auto& b = t_scale32Rows;
-        b.Sum.resize(size_t(bytes));
+        // (one pixel of zeros past the row: the vectors' lanes)
+        b.Sum.assign(size_t(bytes) + 4, uint16_t(0));
         b.And.resize(size_t(bytes));
         b.First.Resize(nc, width);
         b.Whole.Resize(nc, width);
@@ -635,9 +778,31 @@ bool ScnVm::Scale32(int dst, int dstPitch, int dl, int dt, int dr, int db, int s
                         AddRow(Bytes(srcX + p++ * srcPitch, bytes), size_t(bytes), b.Sum, b.And);
                 }
                 const uint8_t* lastBytes = hasLast ? Bytes(srcX + p * srcPitch, bytes) : nullptr;
-                ScaleRowDirect(firstBytes, e.First, e.Count > 0 ? b.Sum.data() : nullptr, b.And.data(), fullRow, lastBytes, e.Last, fullCol, work.ColWx,
-                               work.ColShape, !ownLoop, ownLoop ? std::nullopt : firstLast, sharedFirst, sharedLast,
-                               Bytes(dstRow + int(r) * dstPitch, int(nc) * 4), nc);
+                uint8_t* output = Bytes(dstRow + int(r) * dstPitch, int(nc) * 4);
+                const uint16_t* sums = e.Count > 0 ? b.Sum.data() : nullptr;
+                // (column 0 by ScaleRowDirect: its quirks; the rest as vectors)
+                ScaleRowDirect(firstBytes, e.First, sums, b.And.data(), fullRow, lastBytes, e.Last, fullCol, work.ColWx, work.ColShape, !ownLoop,
+                               ownLoop ? std::nullopt : firstLast, sharedFirst, sharedLast, output, level == Simd::Level::Plain ? nc : 1);
+                if (level != Simd::Level::Plain && nc > 1)
+                {
+                    b.Vectors.Run(level, firstBytes, work.Weights[size_t(work.RowFirstTable[r])].data(), uint16_t(ScaleWeight(fullCol, e.First)), sums,
+                                  b.And.data(), work.Weights[size_t(work.WholeTable)].data(), uint16_t(ScaleWeight(fullCol, fullRow)), lastBytes,
+                                  work.Weights[size_t(work.RowLastTable[r])].data(), uint16_t(ScaleWeight(fullCol, e.Last)), work.ColShape, !ownLoop, width,
+                                  output, nc);
+                    if (VectorRows::Verifying())
+                    {
+                        std::vector<uint8_t> plain(nc * 4);
+                        ScaleRowDirect(firstBytes, e.First, sums, b.And.data(), fullRow, lastBytes, e.Last, fullCol, work.ColWx, work.ColShape, !ownLoop,
+                                       ownLoop ? std::nullopt : firstLast, sharedFirst, sharedLast, plain.data(), nc);
+                        if (std::memcmp(plain.data(), output, plain.size()) != 0)
+                        {
+                            static std::atomic<int> told{0};
+                            if (told++ < 5)
+                                std::printf("  [vectors] scale32 row (%s) differs from ScaleRowDirect\n", Simd::Name(level));
+                            std::memcpy(output, plain.data(), plain.size());
+                        }
+                    }
+                }
                 continue;
             }
             // The whole source rows of a destination row: sums per channel (16 bits, as the MMX sums

@@ -41,4 +41,48 @@ void OverPixels(Simd::Level level, int n, const uint8_t* source, uint8_t* dst);
 /// 04C4's one colour at an alpha over n pixels of out (b, g, r; run methods 5 and up): d + ((c - d) a >> 8).
 void ColourAlpha(Simd::Level level, int n, uint8_t* out, uint8_t b, uint8_t g, uint8_t r, int alpha);
 
+/// One kind of source row of a scale32 destination row (ScnVm.Scale32.cpp: the partly covered first
+/// row, the whole rows' sums, the partly covered last row): its pixels as four 16-bit words each, with
+/// one more pixel of zeros after them; Prefix (ScalePrefix) the running sums of those pixels; Weights
+/// two a column, its partly covered first and last pixels' (the same word four times; 0 where the
+/// column has no such pixel); Whole the whole pixels' weight.
+struct ScaleKind
+{
+    const uint16_t* Lanes;
+    const uint16_t* Prefix;
+    const uint64_t* Weights;
+    uint16_t Whole;
+};
+
+/// scale32's pmaddwd of two [w, w] pairs, >>> 21 (0-2047).
+inline uint32_t ScaleWeight(uint32_t a, uint32_t b)
+{
+    int d = int16_t(a) * int16_t(b) + int16_t(a >> 16) * int16_t(b >> 16);
+    return uint32_t(d) >> 21;
+}
+
+/// scale32's destination columns from..to - 1 of one row: each word of a column is, over the kinds,
+/// the sum (in 16 bits, wrapping as the MMX words do) of lanes[f] * first + (lanes[a] + ... +
+/// lanes[b - 1]) * Whole + lanes[b] * last, with f, a and b the column's shape (4 ints a column: f, a,
+/// b, flags) and first and last its weights; out (4 bytes a column, from column 0) gets each word's
+/// high byte.
+void ScaleColumns(Simd::Level level, int from, int to, const int* shape, const ScaleKind* kinds, int count, uint8_t* out);
+
+/// The running sums of a row of pixels of four words (16 bits, wrapping): prefix[x] the sum of
+/// pixels 0 to x - 1, for x from 0 to pixels.
+void ScalePrefix(const uint16_t* lanes, int pixels, uint16_t* prefix);
+
+/// scale32's whole source rows: a row of bytes added to 16-bit sums (wrapping) and ANDed into a mask.
+void SumRow(Simd::Level level, const uint8_t* row, int bytes, uint16_t* sum, uint8_t* mask);
+
+/// WidenBytes' answer about the pixels' fourth bytes: every one 0xFF, none 0xFF.
+constexpr int AllOpaque = 1, NoneOpaque = 2;
+
+/// A row of bytes as 16-bit words (out: bytes words, then 4 of zeros); returns AllOpaque, NoneOpaque
+/// or 0 (some pixels are opaque, some are not).
+int WidenBytes(Simd::Level level, const uint8_t* in, int bytes, uint16_t* out);
+
+/// OPENSHIINA_VERIFY_VECTORS=1 (every vector row done again by the plain loop and compared).
+bool Verifying();
+
 } // namespace openshiina::scripting::VectorRows

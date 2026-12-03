@@ -160,6 +160,66 @@ int main(int argc, char** argv)
                 VectorRows::ColourAlpha(level, n, got.data(), b[0], b[1], b[2], alpha);
                 Report("04C4 colour alpha", level, run, want, got);
             }
+            // scale32's columns: shapes as the tables make them (a partly covered first and last
+            // pixel or not, whole ones between, a column's last pixel the next one's first), one to
+            // three kinds of rows of any words, weights of 0-2047 or any
+            {
+                std::vector<int> shape;
+                int x = 0, nc = int(Next() % 90 + 1);
+                for (int k = 0; k < nc; k++)
+                {
+                    int flags = (Next() & 1 ? 0x80 : 0) | (Next() & 1 ? 0x40 : 0), count = int(Next() % (run % 9 == 0 ? 12 : 3));
+                    int a = x + ((flags & 0x80) != 0 ? 1 : 0), b = a + count;
+                    shape.insert(shape.end(), {x, a, b, flags});
+                    x = b;
+                }
+                int width = x + 1;
+                // weights: the tables' (0-2047, 0 where the column has no such pixel) or any words
+                bool any = run % 4 == 0;
+                auto weight = [any]() { return uint16_t(any ? Next() : Next() % 2048); };
+                std::vector<std::vector<uint16_t>> lanes(3), prefix(3);
+                std::vector<std::vector<uint64_t>> weights(3);
+                VectorRows::ScaleKind kinds[3];
+                int count = int(Next() % 3 + 1);
+                for (int k = 0; k < count; k++)
+                {
+                    lanes[k].resize(size_t(width + 1) * 4);
+                    for (auto& w : lanes[k])
+                        w = uint16_t(k == 1 ? Next() : Next() & 0xFF);
+                    std::fill(lanes[k].end() - 4, lanes[k].end(), uint16_t(0));
+                    prefix[k].resize(size_t(width + 1) * 4);
+                    VectorRows::ScalePrefix(lanes[k].data(), width, prefix[k].data());
+                    weights[k].resize(size_t(nc) * 2);
+                    for (int c = 0; c < nc; c++)
+                    {
+                        int flags = shape[4 * c + 3];
+                        weights[k][2 * c] = (flags & 0x80) != 0 ? weight() * 0x0001000100010001ull : 0;
+                        weights[k][2 * c + 1] = (flags & 0x40) != 0 ? weight() * 0x0001000100010001ull : 0;
+                    }
+                    kinds[k] = {lanes[k].data(), prefix[k].data(), weights[k].data(), weight()};
+                }
+                int from = int(Next() % 2);
+                want.assign(size_t(nc) * 4, 0);
+                got.assign(size_t(nc) * 4, 0);
+                VectorRows::ScaleColumns(Simd::Level::Plain, from, nc, shape.data(), kinds, count, want.data());
+                VectorRows::ScaleColumns(level, from, nc, shape.data(), kinds, count, got.data());
+                Report("scale32 columns", level, run, want, got);
+            }
+            // scale32's rows widened to words, and whether every pixel is opaque
+            {
+                // (rows of every pixel opaque, of none, and mixed)
+                if (run % 3 != 2)
+                    for (int p = 3; p < bytes; p += 4)
+                        a[size_t(p)] = run % 3 == 0 ? 0xFF : uint8_t(Next() % 255);
+                std::vector<uint16_t> wantWords(size_t(bytes) + 4, 1), gotWords(size_t(bytes) + 4, 2);
+                int wantOpaque = VectorRows::WidenBytes(Simd::Level::Plain, a.data(), bytes, wantWords.data());
+                int gotOpaque = VectorRows::WidenBytes(level, a.data(), bytes, gotWords.data());
+                want.assign(reinterpret_cast<const uint8_t*>(wantWords.data()), reinterpret_cast<const uint8_t*>(wantWords.data() + wantWords.size()));
+                got.assign(reinterpret_cast<const uint8_t*>(gotWords.data()), reinterpret_cast<const uint8_t*>(gotWords.data() + gotWords.size()));
+                want.push_back(uint8_t(wantOpaque));
+                got.push_back(uint8_t(gotOpaque));
+                Report("scale32 widen", level, run, want, got);
+            }
         }
     }
     std::printf("%d cases: %s\n", cases, s_failed == 0 ? "every byte the same" : (std::to_string(s_failed) + " differed").c_str());
