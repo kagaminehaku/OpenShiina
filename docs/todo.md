@@ -115,7 +115,7 @@ The plan, its steps and what each part of the C# engine still lacks in C++: [hyb
 
 - [ ] **Switch: the shared translations and new versions** (the desktop's and Android's are
   TranslationService and AppUpdater): HTTPS on the console (devkitPro's switch-curl with
-  mbedtls), the tree of translations/ read and the files checked by their git SHA-1 as
+  mbedtls), the tree of shared-translations/ read and the files checked by their git SHA-1 as
   SharedTranslations does, kept in `sdmc:/OpenShiina/Translations`, the question before a game's
   first start on the console's own screens, and a new `OpenShiina.nro` downloaded in place of the
   one the Loader title starts.

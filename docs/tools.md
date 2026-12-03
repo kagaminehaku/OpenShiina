@@ -241,8 +241,9 @@ Share the `translation` folder. To play it, put that folder into the game's fold
 `.exe`, and start the game in OpenShiina. The game's own files stay as they are.
 
 To have the players offer it to everyone who has the game, add it to the repository's
-[translations](../translations) folder (its README says how: the tables and an `info.json` that
-names the game and the language) in a pull request. Once it is merged, the players find it on
+[shared-translations](../shared-translations) folder (its README says how: the tables, text.tsv's
+lines as fingerprints with `ScnTools fingerprint`, and an `info.json` that names the game and the
+language) in a pull request. Once it is merged, the players find it on
 their own, without a new release.
 
 ## The translation's files
@@ -252,7 +253,7 @@ in a spreadsheet (Excel, LibreOffice, Google Sheets) or by a translation tool:
 
 | File | What it holds |
 |---|---|
-| `text.tsv` | Every message line: its id (`MAK00.TXT:28`, the scenario and the line), the speaker, the original, the translation |
+| `text.tsv` | Every message line: its id (`MAK00.TXT:28`, the scenario and the line), the speaker, the original (or its fingerprint, `sha256:` and 16 hex digits, in the shared tables), the translation |
 | `names.tsv` | The speakers' names: the original, the translation |
 | `strings.tsv` | Texts the scripts draw themselves: the text exactly as the game shows it, the translation |
 

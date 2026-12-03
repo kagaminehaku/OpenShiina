@@ -1,8 +1,8 @@
-// Translations shared on GitHub. The folder translations/ of OpenShiina's repository holds a folder
+// Translations shared on GitHub. The folder shared-translations/ of OpenShiina's repository holds a folder
 // for each game (any name) with a folder for each of its translations: info.json (which game, as
 // its scheme in Formats.Json is named; the language; a title; who made it) and the files of a
 // translation folder (text.tsv, names.tsv, strings.tsv...). The catalog is that folder's tree, read
-// in one request of GitHub's API (git/trees/master:translations?recursive=1, asked again with its
+// in one request of GitHub's API (git/trees/master:shared-translations?recursive=1, asked again with its
 // ETag: an unchanged tree does not count against the API's hourly allowance), every file with its
 // git blob SHA-1 and size; info.json and the translations' files come from raw.githubusercontent.com
 // and are checked against those SHA-1s, so a file cut short or changed on the way is not kept.
@@ -13,6 +13,10 @@
 // (GameData.TranslationFolder). Updating one downloads only the files whose SHA-1 changed, into
 // ".part" files first, and puts them in place once all have come. What was chosen for each game and
 // the shared translations it has been shown are in translations\choices.json.
+//
+// Players up to 0.9.0 read translations/, whose text.tsv held the games' lines; from 0.9.1 the
+// tables are in shared-translations/ with the lines' fingerprints (ScenarioText.cs). The old
+// players find no translations/ (an empty catalog) and keep the ones they downloaded as they are.
 
 using System.Net;
 using System.Net.Http.Headers;
@@ -30,7 +34,7 @@ public sealed record SharedFile(string Name, string Sha, long Size);
 /// <summary>A translation of the catalog (or one downloaded, when the catalog cannot be read).</summary>
 public sealed class SharedTranslation
 {
-    /// <summary>Its folder under translations/ ("Raillore no Ryakudatsusha/vi"): who it is.</summary>
+    /// <summary>Its folder under shared-translations/ ("Raillore no Ryakudatsusha/vi"): who it is.</summary>
     public string Path { get; set; } = "";
     /// <summary>The game it is for: its scheme's name.</summary>
     public string Game { get; set; } = "";
@@ -73,7 +77,7 @@ public sealed class TranslationChoice
 
 public static class SharedTranslations
 {
-    public const string Repository = "kagaminehaku/OpenShiina", Branch = "master", Folder = "translations";
+    public const string Repository = "kagaminehaku/OpenShiina", Branch = "master", Folder = "shared-translations";
     private const string InfoFile = "info.json", InstalledFile = "installed.json";
 
     private static readonly JsonSerializerOptions s_json = new() { WriteIndented = true, PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
@@ -183,7 +187,7 @@ public static class SharedTranslations
         }
     }
 
-    /// <summary>A file of translations/ from raw.githubusercontent.com, checked against its SHA-1.</summary>
+    /// <summary>A file of shared-translations/ from raw.githubusercontent.com, checked against its SHA-1.</summary>
     private static async Task<byte[]> DownloadAsync(string path, string sha, CancellationToken cancel)
     {
         string url = $"https://raw.githubusercontent.com/{Repository}/{Branch}/{Folder}/"

@@ -29,7 +29,7 @@ list is kept in `library.json` next to the saves.
 
 ## Translations and new versions
 
-Translations shared by players are in the repository's [translations](../translations) folder.
+Translations shared by players are in the repository's [shared-translations](../shared-translations) folder.
 The first time you play a game that has some (online), the player asks how to play it: the
 original, the translation in the game's own folder (a `translation` folder next to its files, when
 it has one), or one of the shared translations, each with its language, whether people or a

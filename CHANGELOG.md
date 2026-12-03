@@ -4,6 +4,24 @@ What changed in each release of OpenShiina, the newest first. The downloads are 
 [Releases](https://github.com/kagaminehaku/OpenShiina/releases) page; the state of every game is in
 [docs/compatibility.md](docs/compatibility.md).
 
+## Unreleased
+
+- **Shared translations hold no lines of the games**: they moved from `translations/` to
+  `shared-translations/`, and `text.tsv`'s `original` column there is each line's fingerprint
+  (`sha256:` and 16 hex digits) instead of the line. The players (C# and C++ engines) and
+  OpenShiina Tools check a line against the game by either; exporting from the game in the
+  Translation tab puts the lines back. `ScnTools fingerprint` turns a table's lines into
+  fingerprints. Players up to 0.9.0 keep the translations they downloaded, without updates.
+- **Linux builds get the C++ engine**: `libopenshiina_engine.so` was missing from the
+  `linux-x64` packages and `windows-arm64` ones took the x64 DLL, so those players ran the C#
+  engine; the library is now chosen by the package's platform.
+- **Linux, Android**: *Aneiro* no longer stops at its start on the C++ engine (a folder was read
+  as a file); *Signalist Stars!!* no longer waits forever for a fixed-pitch Japanese font.
+- **C++ engine**: *Chou Saiminjutsu Gakuen*'s web trial opens with its own scheme (it took
+  *Saimin Seikatsu*'s).
+- **Library**: a game whose drive is mounted after the player started shows again when the
+  window comes back.
+
 ## 0.9.0 (2026-12-03)
 
 - **The players run games on the C++ engine** (Windows x64/ARM64, Linux x64, Android): the same
