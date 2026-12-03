@@ -897,22 +897,25 @@ public sealed partial class ScnVm
         return (x, y, x + Read32(f), y + Read32(f + 4));
     }
 
-    private (int L, int T, int R, int B) m_lastFrameRect;
+    /// <summary>What 04C8 and 04CB give for a missing frame up to 2.45: a rectangle of nothing.</summary>
+    public static readonly (int L, int T, int R, int B) NoFrameRect = (0x10000000, 0x10000000, -0x10000000, -0x10000000);
 
     /// <summary>
     /// <see cref="FrameRect"/> as 04C8 and 04CB take it. Up to 2.45 a missing frame is no error:
-    /// the handler (aoj.EXE 0x411290, v2.34; YODUMA.EXE 0x41F79A, v2.37) stores a rectangle on the
-    /// stack that the frame lookup (0x40AA40; 0x40CF50) leaves unwritten, which here is the last
-    /// one found (Yoyogi Hitozuma Senmon Gakuin's START asks for frames system.s25 lacks). Engage
-    /// Links (v2.45) asks for frame 401 of a picture whose entry 401 is empty a few frames into
-    /// many of its scenarios, which the shipped game plays: no error there either.
+    /// the handler (aoj.EXE 0x411290, v2.34; YODUMA.EXE 0x41F79A, v2.37) stores a rectangle of its
+    /// stack frame that the frame lookup (0x40AA40; 0x40CF50) leaves unwritten. The interpreter
+    /// runs one instruction a call (YODUMA.EXE 0x41CAF0) and the task loop calls other functions
+    /// between them, so that is what the stack held, not the last rectangle found:
+    /// <see cref="NoFrameRect"/>, empty (left above right), stands for it. It draws and invalidates
+    /// nothing and leaves a union of rectangles as it was. The last one found was wrong: Classmate
+    /// no Okaa-san's message window asks for frames 141-143 that system.s25 lacks after frame 0,
+    /// the whole window, and its scripts then redrew the window over the text every frame (a
+    /// narration vanished as it ended); Yoyogi Hitozuma Senmon Gakuin's frame 110 took the name
+    /// plate's and the name went. Engage Links (v2.45) asks for frame 401 of a picture whose entry
+    /// 401 is empty a few frames into many of its scenarios, which the shipped game plays.
     /// </summary>
-    public (int L, int T, int R, int B)? FrameRectOrLast(int slot, int frame)
-    {
-        if (FrameRect(slot, frame) is { } r)
-            return m_lastFrameRect = r;
-        return EngineVersion <= 245 ? m_lastFrameRect : null;
-    }
+    public (int L, int T, int R, int B)? FrameRectOrNone(int slot, int frame) =>
+        FrameRect(slot, frame) ?? (EngineVersion <= 245 ? NoFrameRect : null);
 
     // The sprite list 04C7 looked in last (-1: none yet)
     private int m_hitTestList = -1;
@@ -1230,10 +1233,10 @@ public sealed partial class ScnVm
         });
         // 04C8 slot, frame, l, t, r, b: the frame's rectangle (its offset and size); 04CB slot,
         // frame, w, h: its size (FUN_004116A0; a missing frame is a script error). Up to 2.45 a
-        // missing frame is no error (see FrameRectOrLast)
+        // missing frame is no error (see FrameRectOrNone)
         Register(0x04C8, (vm, c, i) =>
         {
-            if (vm.FrameRectOrLast(vm.Value(c, i.Args[0]), vm.Value(c, i.Args[1])) is not { } r)
+            if (vm.FrameRectOrNone(vm.Value(c, i.Args[0]), vm.Value(c, i.Args[1])) is not { } r)
                 return 2;
             vm.Store(c, i.Args[2], r.L);
             vm.Store(c, i.Args[3], r.T);
@@ -1243,7 +1246,7 @@ public sealed partial class ScnVm
         });
         Register(0x04CB, (vm, c, i) =>
         {
-            if (vm.FrameRectOrLast(vm.Value(c, i.Args[0]), vm.Value(c, i.Args[1])) is not { } r)
+            if (vm.FrameRectOrNone(vm.Value(c, i.Args[0]), vm.Value(c, i.Args[1])) is not { } r)
                 return 2;
             vm.Store(c, i.Args[2], r.R - r.L);
             vm.Store(c, i.Args[3], r.B - r.T);

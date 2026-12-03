@@ -520,7 +520,7 @@ public:
     void Compose(int sprites, int count, int pixels, int width, int height, int pitch, const int* clip);
     /// FUN_004116A0: a frame's rectangle (x, y, x + width, y + height), or none.
     std::optional<std::array<int, 4>> FrameRect(int slot, int frame);
-    std::optional<std::array<int, 4>> FrameRectOrLast(int slot, int frame);
+    std::optional<std::array<int, 4>> FrameRectOrNone(int slot, int frame);
     /// FUN_004114B0: the entry under (x, y) gives hit = its word 6.
     bool HitTest(int sprites, int count, int x, int y, int& hit);
     /// A button the scripts tell apart by the mouse: an entry of the list 04C7 looked in last with
@@ -919,7 +919,6 @@ private:
     int m_spriteListSet = 0;
     // The sprite list 04C7 looked in last (-1: none yet)
     int m_hitTestList = -1;
-    std::array<int, 4> m_lastFrameRect = {};
 
     // ---- Sound ----
     IScnSound* Sound() { return m_host.Sound(); }

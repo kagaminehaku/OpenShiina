@@ -4,6 +4,15 @@ What changed in each release of OpenShiina, the newest first. The downloads are 
 [Releases](https://github.com/kagaminehaku/OpenShiina/releases) page; the state of every game is in
 [docs/compatibility.md](docs/compatibility.md).
 
+## 0.9.1.1 (2026-12-03) — hotfix
+
+A hotfix of 0.9.1: one fix, nothing else changed.
+
+- **Text that vanished once it was shown** (engines 2.45 and older, C# and C++ alike): a sprite
+  frame a game's scripts ask for and its picture lacks now gives an empty rectangle, not the last
+  one found. *Classmate no Okaa-san*'s narration (most of it two lines) no longer disappears as it
+  ends, nor a speaker's name; *Yoyogi Hitozuma Senmon Gakuin* keeps its speakers' names.
+
 ## 0.9.1 (2026-12-03)
 
 - **Shared translations hold no lines of the games**: they moved from `translations/` to

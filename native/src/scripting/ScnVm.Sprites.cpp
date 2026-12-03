@@ -1288,15 +1288,17 @@ std::optional<std::array<int, 4>> ScnVm::FrameRect(int slot, int frame)
     return std::array<int, 4>{x, y, x + Read32(f), y + Read32(f + 4)};
 }
 
-std::optional<std::array<int, 4>> ScnVm::FrameRectOrLast(int slot, int frame)
+std::optional<std::array<int, 4>> ScnVm::FrameRectOrNone(int slot, int frame)
 {
     // FrameRect as 04C8 and 04CB take it. Up to 2.45 a missing frame is no error: the handler stores
-    // a rectangle on the stack that the frame lookup leaves unwritten, here the last one found (see
-    // the C# player: v2.34, v2.37, and Engage Links' v2.45, which asks for empty frames at once)
+    // a rectangle of its stack frame that the frame lookup leaves unwritten, whatever the task loop
+    // left there between two instructions: a rectangle of nothing (left above right) stands for it,
+    // which draws and invalidates nothing and leaves a union as it was (see the C# player: the last
+    // rectangle found redrew Classmate no Okaa-san's message window over its text every frame)
     if (auto r = FrameRect(slot, frame))
-        return m_lastFrameRect = *r;
+        return r;
     if (EngineVersion <= 245)
-        return m_lastFrameRect;
+        return std::array<int, 4>{0x10000000, 0x10000000, -0x10000000, -0x10000000};
     return std::nullopt;
 }
 
@@ -1630,9 +1632,9 @@ void ScnVm::RegisterSprites()
         return 0;
     });
     // 04C8 slot, frame, l, t, r, b: the frame's rectangle; 04CB slot, frame, w, h: its size (a
-    // missing frame is a script error; up to 2.45 no error, see FrameRectOrLast)
+    // missing frame is a script error; up to 2.45 no error, see FrameRectOrNone)
     Register(0x04C8, [](ScnVm& vm, ScnContext& c, const ScnInstruction& i) {
-        auto r = vm.FrameRectOrLast(vm.Value(c, i.Args[0]), vm.Value(c, i.Args[1]));
+        auto r = vm.FrameRectOrNone(vm.Value(c, i.Args[0]), vm.Value(c, i.Args[1]));
         if (!r)
             return 2;
         vm.Store(c, i.Args[2], (*r)[0]);
@@ -1642,7 +1644,7 @@ void ScnVm::RegisterSprites()
         return 0;
     });
     Register(0x04CB, [](ScnVm& vm, ScnContext& c, const ScnInstruction& i) {
-        auto r = vm.FrameRectOrLast(vm.Value(c, i.Args[0]), vm.Value(c, i.Args[1]));
+        auto r = vm.FrameRectOrNone(vm.Value(c, i.Args[0]), vm.Value(c, i.Args[1]));
         if (!r)
             return 2;
         vm.Store(c, i.Args[2], (*r)[2] - (*r)[0]);

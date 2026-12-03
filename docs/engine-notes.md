@@ -1508,9 +1508,15 @@ the functions they call from the decompile. First findings:
   `057A` stops; `07BE` waits for a message, `09CF` chooses MCI or DirectShow. `03B6` is read as
   v2.34's clock reads (a second read in one frame waits for the next frame).
 - `04C8` / `04CB` up to 2.45 (aoj.EXE 0x411290, YODUMA.EXE 0x41F79A): a missing frame is no
-  error; the handler stores a rectangle the lookup did not write, the last one found here.
-  Yoyogi's START asks for frames system.s25 lacks; Engage Links (v2.45) asks for frame 401 of a
-  picture whose entry 401 is empty a few frames into many scenarios, which the shipped game plays.
+  error; the handler stores a rectangle of its stack frame the lookup did not write. The
+  interpreter (YODUMA.EXE 0x41CAF0) runs one instruction a call and the task loop calls other
+  functions between them, so it is what they left there: the players give an empty rectangle
+  (left and top 0x10000000, right and bottom -0x10000000), which draws and invalidates nothing
+  and leaves a union as it was. The last rectangle found, given before, was wrong: Classmate no
+  Okaa-san's message window asks for frames 141-143 that system.s25 lacks right after frame 0
+  (the whole window) and redrew the window over its narration every frame; Yoyogi's frame 110
+  took the name plate's and erased the name. Engage Links (v2.45) asks for frame 401 of a picture
+  whose entry 401 is empty a few frames into many scenarios, which the shipped game plays.
 - v2.37 (Tekoire Princess!, read in YODUMA.EXE): `000E slot` / `0011 slot` set the slot's flags
   to 0 (it stops where it is) / 1 (it goes on from there; an error for a slot no label was
   given); `0263` is v2.33's; `06DD` / `06DE s, ms, d` are `06EC` with d and the target 100 / with
