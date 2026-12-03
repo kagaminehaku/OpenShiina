@@ -1,5 +1,6 @@
 #include "archives/FormatManager.h"
 
+#include <algorithm>
 #include <json.hpp>
 
 #include "archives/WarcOpener.h"
@@ -278,10 +279,16 @@ std::optional<std::string> FormatManager::LookupGame(const std::string& arcPath)
             return title;
 
     // Check archive file name against game map or scheme names
+    // (the longest name first, as the C# player's: CHOSAIMIN_TD.WAR has SAIMIN in it too, Saimin
+    // Seikatsu's, and Chou Saiminjutsu Gakuen's trial was opened with that scheme)
     std::string fileName = Files::FileNameWithoutExtension(arcPath);
+    std::vector<std::pair<std::string, const std::string*>> names;
     for (const auto& [exe, title] : m_gameMap.Items())
-        if (Text::ContainsIgnoreCase(fileName, Files::FileNameWithoutExtension(exe)))
-            return title;
+        names.emplace_back(Files::FileNameWithoutExtension(exe), &title);
+    std::stable_sort(names.begin(), names.end(), [](const auto& a, const auto& b) { return a.first.size() > b.first.size(); });
+    for (const auto& [name, title] : names)
+        if (Text::ContainsIgnoreCase(fileName, name))
+            return *title;
 
     for (const auto& [scheme, _] : m_schemes.Items())
         if (Text::ContainsIgnoreCase(fileName, scheme))
