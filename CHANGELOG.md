@@ -4,6 +4,22 @@ What changed in each release of OpenShiina, the newest first. The downloads are 
 [Releases](https://github.com/kagaminehaku/OpenShiina/releases) page; the state of every game is in
 [docs/compatibility.md](docs/compatibility.md).
 
+## 0.9.1.2 (2026-12-05)
+
+- **macOS support (`macos-arm64`, `macos-x64`)**: `.app` bundles (ad-hoc signed, `.icns` icon)
+  for Apple Silicon and Intel Macs on the C++ engine (`libopenshiina_engine.dylib`) with bundled
+  MoltenVK portability extensions, player data in `~/Library/Application Support/OpenShiina`, and
+  in-place `.app` updates in the built-in updater.
+- **Terminal installers and Linux `.deb` packages**: `install.sh` (macOS / Linux) and
+  `install.ps1` (Windows PowerShell) with optional OpenShiina Tools (`--tools` / `-Tools`),
+  pinned versions and uninstall; `.deb` packages for OpenShiina and OpenShiina Tools in Linux
+  releases (`/opt`, `/usr/bin`, desktop entry, icon, Japanese font recommendations).
+- **Android display cutouts (#6)**: the app now draws edge-to-edge behind punch-hole cameras and
+  notches in both the library and gameplay (`AutoSafeAreaPadding` off,
+  `DisplayEdgeToEdgePreference` on, transparent system bars, `LayoutInDisplayCutoutMode` on
+  Android 9+), eliminating the blank white/black strip in landscape while keeping the rail, page
+  content, frame rate overlay and touch bar clear of cutouts in either landscape orientation.
+
 ## 0.9.1.1 (2026-12-03) — hotfix
 
 A hotfix of 0.9.1: one fix, nothing else changed.
