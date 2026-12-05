@@ -1,6 +1,6 @@
 // On the Switch the folders are read with opendir / readdir / stat: libstdc++'s std::filesystem
 // finds nothing on sdmc:
-#ifndef _WIN32
+#if !defined(_WIN32) && !defined(__APPLE__)
 #define _POSIX_C_SOURCE 200809L
 #endif
 

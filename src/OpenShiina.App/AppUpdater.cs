@@ -58,14 +58,17 @@ public static class AppUpdater
     }
 
     /// <summary>
-    /// The end of this platform's package's name. Windows on ARM gets the ARM64 build, also when
-    /// this one is the x64 build running emulated there (the system's processor, not the process's).
+    /// The end of this platform's package's name. Windows on ARM and Apple Silicon Macs get their
+    /// ARM64 builds, also when an x64 build runs emulated there (the system's processor, not the process's).
     /// </summary>
     private static string PackageSuffix() =>
         OperatingSystem.IsAndroid() ? "-android.apk"
         : OperatingSystem.IsWindows()
             ? (System.Runtime.InteropServices.RuntimeInformation.OSArchitecture == System.Runtime.InteropServices.Architecture.Arm64
                 ? "-windows-arm64.zip" : "-windows-x64.zip")
+        : OperatingSystem.IsMacOS()
+            ? (System.Runtime.InteropServices.RuntimeInformation.OSArchitecture == System.Runtime.InteropServices.Architecture.Arm64
+                ? "-macos-arm64.tar.gz" : "-macos-x64.tar.gz")
         : "-linux-x64.tar.gz";
 
     /// <summary>
@@ -98,7 +101,78 @@ public static class AppUpdater
             throw new InvalidDataException($"{release.PackageName} did not come whole");
         if (PlayerPlatform.InstallPackage is { } install)
             return install(package);
+        if (OperatingSystem.IsMacOS())
+            return await Task.Run(() => ReplaceMacApp(package, Path.Combine(folder, "files")), cancel);
         return await Task.Run(() => ReplaceProgram(package, Path.Combine(folder, "files")), cancel);
+    }
+
+    /// <summary>
+    /// macOS: swaps the entire running .app bundle with the unpacked one so the bundle's code
+    /// signature stays intact, then launches the new app with open -n. Returns false when not
+    /// running from a writable .app (e.g. App Translocation or a read-only folder).
+    /// </summary>
+    private static bool ReplaceMacApp(string package, string unpacked)
+    {
+        if (CurrentMacAppBundle() is not { } bundle || bundle.Contains("/AppTranslocation/", StringComparison.Ordinal))
+            return false;
+        Directory.CreateDirectory(unpacked);
+        if (!RunTool("/usr/bin/tar", "-xzf", package, "-C", unpacked))
+            return false;
+        string? newBundle = Directory.EnumerateDirectories(unpacked, "*.app", SearchOption.AllDirectories)
+            .FirstOrDefault(d => Directory.Exists(Path.Combine(d, "Contents", "MacOS")));
+        if (newBundle == null)
+            return false;
+        string old = bundle + ".old";
+        try
+        {
+            if (Directory.Exists(old))
+                Directory.Delete(old, recursive: true);
+            Directory.Move(bundle, old);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+        try
+        {
+            if (!RunTool("/bin/mv", newBundle, bundle))
+                throw new IOException("Could not move the updated application bundle into place.");
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            if (!Directory.Exists(bundle) && Directory.Exists(old))
+                Directory.Move(old, bundle);
+            return false;
+        }
+        var open = new ProcessStartInfo("/usr/bin/open") { UseShellExecute = false };
+        open.ArgumentList.Add("-n");
+        open.ArgumentList.Add(bundle);
+        Process.Start(open);
+        return true;
+    }
+
+    private static string? CurrentMacAppBundle()
+    {
+        if (Environment.ProcessPath is not { } program)
+            return null;
+        string? macOs = Path.GetDirectoryName(program);
+        string? contents = macOs != null ? Path.GetDirectoryName(macOs) : null;
+        string? bundle = contents != null ? Path.GetDirectoryName(contents) : null;
+        return Path.GetFileName(macOs) == "MacOS" && Path.GetFileName(contents) == "Contents"
+            && bundle != null && bundle.EndsWith(".app", StringComparison.OrdinalIgnoreCase)
+            ? bundle : null;
+    }
+
+    private static bool RunTool(string fileName, params string[] arguments)
+    {
+        var start = new ProcessStartInfo(fileName) { UseShellExecute = false };
+        foreach (var arg in arguments)
+            start.ArgumentList.Add(arg);
+        using var process = Process.Start(start);
+        if (process == null)
+            return false;
+        process.WaitForExit();
+        return process.ExitCode == 0;
     }
 
     /// <summary>The desktop: the package's files in place of the running program's, the new program started.</summary>
@@ -155,6 +229,8 @@ public static class AppUpdater
     {
         try
         {
+            if (OperatingSystem.IsMacOS() && CurrentMacAppBundle() is { } bundle && Directory.Exists(bundle + ".old"))
+                Directory.Delete(bundle + ".old", recursive: true);
             if (Environment.ProcessPath is { } program && File.Exists(program + ".old"))
                 File.Delete(program + ".old");
             string folder = Path.Combine(PlayerFolders.Root, "update");

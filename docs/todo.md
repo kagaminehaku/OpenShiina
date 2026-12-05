@@ -147,34 +147,21 @@ The plan, its steps and what each part of the C# engine still lacks in C++: [hyb
   writes each row into a buffer and copies it twice; written straight into the picture and its
   300 rows shared out with ParallelRows (one frame of the opening a call).
 
-- [ ] **macOS releases, Apple's ARM Macs and Intel ones** (`osx-arm64`, `osx-x64`). Already in
-  place: Avalonia, SkiaSharp and SDL3 ship both; the movies and sound are C#; the flat memory's
-  `mmap` flags and 16 KB pages; names compared without case; Hiragino / Osaka among the Japanese
-  stand-ins; PointerWarp through CoreGraphics; the vectors are NEON on ARM, AVX2 only when there.
-  To do:
-  - AppUpdater: its package's name is `-linux-x64.tar.gz` for anything not Windows or Android
-    (a Mac would download Linux's): `-macos-arm64` / `-macos-x64` by the processor. Copying the
-    new files over the running ones breaks a `.app`'s signature: on a Mac open the release's page
-    instead, at first.
-  - The `.app`: `Contents/MacOS`, `Info.plist`, an `.icns` (only `icon.ico` now); not one file
-    (PublishSingleFile's native libraries unpacked to a temporary folder are not signed there).
-  - release.yml: a job on a `macos-*` runner (an ARM Mac runs nothing unsigned: at least ad hoc
-    with `codesign`), two packages (and Tools' two). Without Apple's notarization (a paid
-    developer account) Gatekeeper stops the download: the release text says how to open it
-    (System Settings > Privacy & Security > Open Anyway, or `xattr -dr com.apple.quarantine`;
-    right-click > Open no longer does it from macOS 15).
-  - The player's folder: `SpecialFolder.ApplicationData` is `~/.config/OpenShiina` there; Macs
-    expect `~/Library/Application Support/OpenShiina`. Decide before the first release (moving
-    it later means moving the players' saves).
-  - The GPU mode: no Vulkan on a Mac, MoltenVK instead, with `VK_KHR_portability_enumeration`
-    (and the instance's portability flag) and the device's `VK_KHR_portability_subset`; until
-    then it says "no GPU" and the CPU draws (or off by default on a Mac).
-  - To try: the pace without `timeBeginPeriod`'s 1 ms clock, Retina (2x) with FSR and a resized
-    window (the clicks of Nukitashi 2's 0456), Cmd keys, full screen. An Intel build on an ARM Mac
-    goes through Rosetta, much slower: ARM Macs take the arm64 package.
-  - Checked without a Mac: ScnBoot sweeps of a few games on CI's ARM runner, pictures against the
-    PC's (the vectors are integer, the bytes must be the same). GitHub's Intel runners are going
-    away: the x64 build may only be built there, not run.
+- [ ] **macOS releases, Apple's ARM Macs and Intel ones** (`osx-arm64`, `osx-x64`). In place:
+  Avalonia, SkiaSharp and SDL3 ship both; the C++ engine (`libopenshiina_engine.dylib`), `mmap`
+  flags/16 KB pages and `MAP_FIXED` release; names compared without case; Hiragino / Osaka among
+  the Japanese stand-ins; PointerWarp through CoreGraphics; NEON on ARM / AVX2 when present;
+  `~/Library/Application Support/OpenShiina` for saves; `AppUpdater` in-place `.app` bundle swap
+  with `-macos-arm64`/`-macos-x64` packages; `.icns` icons (`LogoGen`), `tools/package-macos.sh`
+  with ad-hoc `codesign`, `release.yml`'s `macos` job, and MoltenVK (`VK_KHR_portability_enumeration`
+  / `VK_KHR_portability_subset`, `libMoltenVK.dylib` bundled).
+  Still to try / check:
+  - Without Apple's notarization (a paid developer account) Gatekeeper stops the first download:
+    the release text says how to open it (System Settings > Privacy & Security > Open Anyway, or
+    `xattr -dr com.apple.quarantine`; right-click > Open no longer does it from macOS 15).
+  - The pace without `timeBeginPeriod`'s 1 ms clock, Retina (2x) with FSR and a resized window
+    (the clicks of Nukitashi 2's 0456), Cmd keys, full screen, MoltenVK compute kernels on Metal,
+    and ScnBoot sweeps on CI's ARM runner against the PC's pictures.
 - [ ] iOS player on `OpenShiina.App`.
 - [ ] The games on Linux and macOS (compatibility.md, Platforms), and the flat memory's `mmap`
   path there.

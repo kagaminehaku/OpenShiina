@@ -2,9 +2,13 @@
 #   OpenShiina-<version>-windows-x64.zip       the Avalonia player for Windows
 #   OpenShiina-<version>-windows-arm64.zip     the same for Windows on ARM (Snapdragon...)
 #   OpenShiina-<version>-linux-x64.tar.gz      the Avalonia player for Linux
+#   OpenShiina-<version>-macos-arm64.tar.gz    the Avalonia player for macOS (Apple Silicon, .app)
+#   OpenShiina-<version>-macos-x64.tar.gz      the Avalonia player for macOS (Intel, .app)
 #   OpenShiinaTools-<version>-windows-x64.zip  OpenShiina Tools (archives, translations) for Windows
 #   OpenShiinaTools-<version>-windows-arm64.zip the same for Windows on ARM
 #   OpenShiinaTools-<version>-linux-x64.tar.gz OpenShiina Tools for Linux
+#   OpenShiinaTools-<version>-macos-arm64.tar.gz OpenShiina Tools for macOS (Apple Silicon, .app)
+#   OpenShiinaTools-<version>-macos-x64.tar.gz OpenShiina Tools for macOS (Intel, .app)
 #   OpenShiina-<version>-android.apk           the Android player (CoreCLR: arm64, x64)
 #   OpenShiina-<version>-switch.nro            the Switch player (native/, C++): homebrew, from hbmenu
 #   OpenShiina-<version>-switch.nsp            the same as a title of its own (native/tools/nsp)
@@ -153,6 +157,62 @@ jobs:
           name: linux
           path: dist/*
 
+  macos:
+    needs: version
+    runs-on: macos-latest
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: .NET 10 SDK
+        run: dotnet new globaljson --sdk-version 10.0.100 --roll-forward latestFeature --force
+      - name: C++ engine (ARM64 and x64)
+        run: |
+          command -v cmake >/dev/null || brew install cmake
+          command -v ninja >/dev/null || brew install ninja
+          cmake -S native -B native/build-macos-arm64 -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_OSX_ARCHITECTURES=arm64 \
+            -DCMAKE_OSX_DEPLOYMENT_TARGET=13.3
+          cmake --build native/build-macos-arm64 --target openshiina_engine
+          cmake -S native -B native/build-macos-x64 -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_OSX_ARCHITECTURES=x86_64 \
+            -DCMAKE_OSX_DEPLOYMENT_TARGET=13.3
+          cmake --build native/build-macos-x64 --target openshiina_engine
+      - name: MoltenVK
+        run: |
+          mkdir -p "$RUNNER_TEMP/moltenvk" native/moltenvk/arm64 native/moltenvk/x64
+          curl -fsSL -o "$RUNNER_TEMP/MoltenVK-macos.tar" \
+            https://github.com/KhronosGroup/MoltenVK/releases/latest/download/MoltenVK-macos.tar
+          tar -xf "$RUNNER_TEMP/MoltenVK-macos.tar" -C "$RUNNER_TEMP/moltenvk"
+          dylib="$(find "$RUNNER_TEMP/moltenvk" -name 'libMoltenVK.dylib' -print -quit)"
+          test -n "$dylib"
+          lipo -thin arm64 "$dylib" -output native/moltenvk/arm64/libMoltenVK.dylib || cp "$dylib" native/moltenvk/arm64/libMoltenVK.dylib
+          lipo -thin x86_64 "$dylib" -output native/moltenvk/x64/libMoltenVK.dylib || cp "$dylib" native/moltenvk/x64/libMoltenVK.dylib
+      - name: Publish and bundle .app
+        run: |
+          if [ ! -f src/OpenShiina.Desktop/Resources/icon.icns ] || [ ! -f src/OpenShiina.Tools/Resources/icon.icns ]; then
+            dotnet run --project tools/LogoGen
+          fi
+          mkdir -p dist
+          for arch in arm64 x64; do
+            # Do not use PublishSingleFile on macOS: self-extracted native dylibs in /tmp are unsigned
+            dotnet publish src/OpenShiina.Desktop -c Release -r osx-$arch --self-contained -p:DebugType=embedded -p:Version=$VERSION -o out/$arch/desktop
+            dotnet publish src/OpenShiina.Tools -c Release -r osx-$arch --self-contained -p:DebugType=embedded -p:Version=$VERSION -o out/$arch/tools
+            bash tools/package-macos.sh out/$arch/desktop out/$arch/bundle/OpenShiina.app OpenShiina OpenShiina com.kagaminehaku.openshiina "$VERSION" src/OpenShiina.Desktop/Resources/icon.icns
+            bash tools/package-macos.sh out/$arch/tools out/$arch/bundle-tools/OpenShiinaTools.app "OpenShiina Tools" OpenShiinaTools com.kagaminehaku.openshiina.tools "$VERSION" src/OpenShiina.Tools/Resources/icon.icns
+            tar -czf "dist/OpenShiina-$VERSION-macos-$arch.tar.gz" -C out/$arch/bundle OpenShiina.app
+            tar -czf "dist/OpenShiinaTools-$VERSION-macos-$arch.tar.gz" -C out/$arch/bundle-tools OpenShiinaTools.app
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos
+          path: dist/*
+
   android:
     needs: version
     runs-on: ubuntu-latest
@@ -258,7 +318,7 @@ jobs:
 
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [windows, linux, android, switch]
+    needs: [windows, linux, macos, android, switch]
     runs-on: ubuntu-latest
     steps:
       # The release's text: .github/release-notes/<tag>.md, written for it (what was added, fixed,

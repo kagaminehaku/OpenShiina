@@ -306,14 +306,15 @@ else()
     target_include_directories(openshiina_engine PUBLIC include)
     target_link_libraries(openshiina_engine PRIVATE openshiina_core openshiina_audio)
     set_target_properties(openshiina_engine PROPERTIES PREFIX "" CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON)
-    # Linux and Android: libopenshiina_engine.so, as .NET looks for it; on Linux its C++ runtime
-    # inside (the players run on distributions older than the build's), on Android 16 KB pages
+    # Linux, Android and macOS: libopenshiina_engine.so / .dylib, as .NET looks for it; on Linux its
+    # C++ runtime inside (the players run on distributions older than the build's), on Android 16 KB
+    # pages, on macOS the system libc++
     if(UNIX)
         set_target_properties(openshiina_engine PROPERTIES PREFIX "lib")
     endif()
     if(ANDROID)
         target_link_options(openshiina_engine PRIVATE -Wl,-z,max-page-size=16384)
-    elseif(UNIX)
+    elseif(UNIX AND NOT APPLE)
         target_link_options(openshiina_engine PRIVATE -static-libstdc++ -static-libgcc)
     endif()
     if(MSVC)

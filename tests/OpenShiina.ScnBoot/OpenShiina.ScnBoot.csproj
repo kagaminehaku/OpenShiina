@@ -28,4 +28,6 @@
     <PackageReference Include="SkiaSharp.NativeAssets.Linux" Version="3.119.4" />
   </ItemGroup>
 
+  <Import Project="..\..\src\OpenShiina.Gpu\MoltenVk.targets" />
+
 </Project>

@@ -42,6 +42,13 @@ public sealed unsafe class VulkanCompute : IDisposable
         m_vk = vk;
         Name = "";
         var appName = Marshal.StringToHGlobalAnsi("OpenShiina");
+        // MoltenVK on macOS (through libvulkan.dylib or directly): enable portability enumeration
+        // and get_physical_device_properties2 (needed by VK_KHR_portability_subset on Vulkan 1.0)
+        // whenever the loader advertises them.
+        bool portability = HasInstanceExtension(vk, "VK_KHR_portability_enumeration");
+        bool props2 = portability && HasInstanceExtension(vk, "VK_KHR_get_physical_device_properties2");
+        nint portabilityPtr = portability ? Marshal.StringToHGlobalAnsi("VK_KHR_portability_enumeration") : 0;
+        nint props2Ptr = props2 ? Marshal.StringToHGlobalAnsi("VK_KHR_get_physical_device_properties2") : 0;
         try
         {
             var app = new ApplicationInfo
@@ -51,7 +58,20 @@ public sealed unsafe class VulkanCompute : IDisposable
                 PEngineName = (byte*)appName,
                 ApiVersion = Vk.Version10,
             };
-            var instanceInfo = new InstanceCreateInfo { SType = StructureType.InstanceCreateInfo, PApplicationInfo = &app };
+            byte** extensions = stackalloc byte*[2];
+            uint extensionCount = 0;
+            if (portabilityPtr != 0)
+                extensions[extensionCount++] = (byte*)portabilityPtr;
+            if (props2Ptr != 0)
+                extensions[extensionCount++] = (byte*)props2Ptr;
+            var instanceInfo = new InstanceCreateInfo
+            {
+                SType = StructureType.InstanceCreateInfo,
+                PApplicationInfo = &app,
+                Flags = portability ? InstanceCreateFlags.EnumeratePortabilityBitKhr : 0,
+                EnabledExtensionCount = extensionCount,
+                PpEnabledExtensionNames = extensionCount > 0 ? extensions : null,
+            };
             Instance instance;
             Check(vk.CreateInstance(&instanceInfo, null, &instance), "vkCreateInstance");
             m_instance = instance;
@@ -59,6 +79,10 @@ public sealed unsafe class VulkanCompute : IDisposable
         finally
         {
             Marshal.FreeHGlobal(appName);
+            if (portabilityPtr != 0)
+                Marshal.FreeHGlobal(portabilityPtr);
+            if (props2Ptr != 0)
+                Marshal.FreeHGlobal(props2Ptr);
         }
 
         // A real GPU with a compute queue: a discrete one before an integrated one, never a
@@ -100,10 +124,29 @@ public sealed unsafe class VulkanCompute : IDisposable
             QueueCount = 1,
             PQueuePriorities = &priority,
         };
-        var deviceInfo = new DeviceCreateInfo { SType = StructureType.DeviceCreateInfo, QueueCreateInfoCount = 1, PQueueCreateInfos = &queueInfo };
-        Device logical;
-        Check(vk.CreateDevice(m_physical, &deviceInfo, null, &logical), "vkCreateDevice");
-        m_device = logical;
+        // MoltenVK exposes VK_KHR_portability_subset; Vulkan requires enabling it when advertised.
+        bool portabilitySubset = HasDeviceExtension(m_physical, "VK_KHR_portability_subset");
+        nint subsetPtr = portabilitySubset ? Marshal.StringToHGlobalAnsi("VK_KHR_portability_subset") : 0;
+        try
+        {
+            byte* ext = (byte*)subsetPtr;
+            var deviceInfo = new DeviceCreateInfo
+            {
+                SType = StructureType.DeviceCreateInfo,
+                QueueCreateInfoCount = 1,
+                PQueueCreateInfos = &queueInfo,
+                EnabledExtensionCount = portabilitySubset ? 1u : 0u,
+                PpEnabledExtensionNames = portabilitySubset ? &ext : null,
+            };
+            Device logical;
+            Check(vk.CreateDevice(m_physical, &deviceInfo, null, &logical), "vkCreateDevice");
+            m_device = logical;
+        }
+        finally
+        {
+            if (subsetPtr != 0)
+                Marshal.FreeHGlobal(subsetPtr);
+        }
         Queue queue;
         vk.GetDeviceQueue(m_device, chosen.Family, 0, &queue);
         m_queue = queue;
@@ -160,6 +203,40 @@ public sealed unsafe class VulkanCompute : IDisposable
             vk?.Dispose();
             return null;
         }
+    }
+
+    private static bool HasInstanceExtension(Vk vk, string name)
+    {
+        uint count = 0;
+        if (vk.EnumerateInstanceExtensionProperties((byte*)null, &count, null) != Result.Success || count == 0)
+            return false;
+        var extensions = new ExtensionProperties[count];
+        fixed (ExtensionProperties* p = extensions)
+        {
+            if (vk.EnumerateInstanceExtensionProperties((byte*)null, &count, p) != Result.Success)
+                return false;
+            for (int i = 0; i < count; i++)
+                if (Marshal.PtrToStringUTF8((nint)p[i].ExtensionName) == name)
+                    return true;
+        }
+        return false;
+    }
+
+    private bool HasDeviceExtension(PhysicalDevice device, string name)
+    {
+        uint count = 0;
+        if (m_vk.EnumerateDeviceExtensionProperties(device, (byte*)null, &count, null) != Result.Success || count == 0)
+            return false;
+        var extensions = new ExtensionProperties[count];
+        fixed (ExtensionProperties* p = extensions)
+        {
+            if (m_vk.EnumerateDeviceExtensionProperties(device, (byte*)null, &count, p) != Result.Success)
+                return false;
+            for (int i = 0; i < count; i++)
+                if (Marshal.PtrToStringUTF8((nint)p[i].ExtensionName) == name)
+                    return true;
+        }
+        return false;
     }
 
     private uint? ComputeFamily(PhysicalDevice device)

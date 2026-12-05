@@ -1,0 +1,25 @@
+<Project>
+
+  <!-- Copies MoltenVK (native/moltenvk/<arch>/libMoltenVK.dylib, or a universal binary in
+       native/moltenvk/libMoltenVK.dylib) next to macOS executables so VulkanCompute works out of
+       the box without the LunarG Vulkan SDK installed. -->
+  <PropertyGroup>
+    <_MoltenVkDir>$(MSBuildThisFileDirectory)..\..\native\moltenvk</_MoltenVkDir>
+    <_MoltenVkOsxX64 Condition="'$(RuntimeIdentifier)' == 'osx-x64' Or ('$(RuntimeIdentifier)' == '' And $([MSBuild]::IsOSPlatform('OSX')) And '$([System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture)' == 'X64')">true</_MoltenVkOsxX64>
+    <_MoltenVkOsxArm64 Condition="'$(RuntimeIdentifier)' == 'osx-arm64' Or ('$(RuntimeIdentifier)' == '' And $([MSBuild]::IsOSPlatform('OSX')) And '$([System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture)' == 'Arm64')">true</_MoltenVkOsxArm64>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(_MoltenVkOsxX64)' == 'true' And Exists('$(_MoltenVkDir)\x64\libMoltenVK.dylib')">
+    <None Include="$(_MoltenVkDir)\x64\libMoltenVK.dylib" Link="libMoltenVK.dylib" CopyToOutputDirectory="PreserveNewest"
+          CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" Visible="false" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(_MoltenVkOsxArm64)' == 'true' And Exists('$(_MoltenVkDir)\arm64\libMoltenVK.dylib')">
+    <None Include="$(_MoltenVkDir)\arm64\libMoltenVK.dylib" Link="libMoltenVK.dylib" CopyToOutputDirectory="PreserveNewest"
+          CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" Visible="false" />
+  </ItemGroup>
+  <ItemGroup Condition="('$(_MoltenVkOsxX64)' == 'true' Or '$(_MoltenVkOsxArm64)' == 'true') And !Exists('$(_MoltenVkDir)\x64\libMoltenVK.dylib') And !Exists('$(_MoltenVkDir)\arm64\libMoltenVK.dylib') And Exists('$(_MoltenVkDir)\libMoltenVK.dylib')">
+    <None Include="$(_MoltenVkDir)\libMoltenVK.dylib" Link="libMoltenVK.dylib" CopyToOutputDirectory="PreserveNewest"
+          CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" Visible="false" />
+  </ItemGroup>
+
+</Project>

@@ -43,4 +43,6 @@
     <RuntimeHostConfigurationOption Include="System.Threading.ThreadPool.UnfairSemaphoreSpinLimit" Value="0" />
   </ItemGroup>
 
+  <Import Project="..\OpenShiina.Gpu\MoltenVk.targets" />
+
 </Project>

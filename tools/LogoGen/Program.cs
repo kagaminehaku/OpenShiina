@@ -9,8 +9,8 @@
 //   docs/logo/tools.svg                              OpenShiina Tools' icon
 //   docs/logo/wordmark-light.svg, wordmark-dark.svg  icon and name, for light and dark pages
 //   docs/logo/openshiina-512.png, tools-512.png, wordmark-*.png
-//   src/OpenShiina.Desktop/Resources/icon.ico        16-256 px (the small version up to 32)
-//   src/OpenShiina.Tools/Resources/icon.ico, icon.png  the tools' icon, and their windows'
+//   src/OpenShiina.Desktop/Resources/icon.ico, icon.icns  16-256 px / macOS .icns
+//   src/OpenShiina.Tools/Resources/icon.ico, icon.icns, icon.png  the tools' icon, and their windows'
 //   src/OpenShiina.App/Resources/icon.png            256 px, the player's windows' icon
 //   src/OpenShiina.Android/Resources/mipmap-*/icon.png
 // --preview: only the wordmarks in both fonts, into that folder, to compare.
@@ -62,11 +62,22 @@ foreach (var (name, ink, red) in themes)
 }
 
 int[] sizes = [16, 20, 24, 32, 40, 48, 64, 128, 256];
-File.WriteAllBytes(Path.Combine(root, "src", "OpenShiina.Desktop", "Resources", "icon.ico"),
+(string Type, int Size)[] icnsSizes =
+[
+    ("icp4", 16), ("ic11", 32), ("icp5", 32), ("ic12", 64), ("icp6", 64),
+    ("ic07", 128), ("ic13", 256), ("ic08", 256), ("ic14", 512), ("ic09", 512), ("ic10", 1024),
+];
+string desktopResources = Path.Combine(root, "src", "OpenShiina.Desktop", "Resources");
+Directory.CreateDirectory(desktopResources);
+File.WriteAllBytes(Path.Combine(desktopResources, "icon.ico"),
     Logo.Ico(sizes.Select(s => (s, Logo.Png(s <= 32 ? small : full, s))).ToList()));
+File.WriteAllBytes(Path.Combine(desktopResources, "icon.icns"),
+    Logo.Icns(icnsSizes.Select(x => (x.Type, Logo.Png(x.Size <= 32 ? small : full, x.Size))).ToList()));
 string toolsResources = Path.Combine(root, "src", "OpenShiina.Tools", "Resources");
 Directory.CreateDirectory(toolsResources);
 File.WriteAllBytes(Path.Combine(toolsResources, "icon.ico"), Logo.Ico(sizes.Select(s => (s, Logo.Png(s <= 32 ? toolsSmall : tools, s))).ToList()));
+File.WriteAllBytes(Path.Combine(toolsResources, "icon.icns"),
+    Logo.Icns(icnsSizes.Select(x => (x.Type, Logo.Png(x.Size <= 32 ? toolsSmall : tools, x.Size))).ToList()));
 File.WriteAllBytes(Path.Combine(toolsResources, "icon.png"), Logo.Png(tools, 256));
 
 Directory.CreateDirectory(Path.Combine(root, "src", "OpenShiina.App", "Resources"));
@@ -270,5 +281,35 @@ internal static class Logo
         foreach (var (_, png) in images)
             writer.Write(png);
         return stream.ToArray();
+    }
+
+    /// <summary>An Apple .icns icon of PNG chunks (macOS 10.7 and later read them directly).</summary>
+    public static byte[] Icns(List<(string Type, byte[] Png)> images)
+    {
+        int total = 8 + images.Sum(x => 8 + x.Png.Length);
+        var buffer = new byte[total];
+        int pos = 0;
+        void WriteTag(string tag)
+        {
+            for (int i = 0; i < 4; i++)
+                buffer[pos++] = (byte)tag[i];
+        }
+        void WriteBe32(int value)
+        {
+            buffer[pos++] = (byte)(value >> 24);
+            buffer[pos++] = (byte)(value >> 16);
+            buffer[pos++] = (byte)(value >> 8);
+            buffer[pos++] = (byte)value;
+        }
+        WriteTag("icns");
+        WriteBe32(total);
+        foreach (var (type, png) in images)
+        {
+            WriteTag(type);
+            WriteBe32(8 + png.Length);
+            Buffer.BlockCopy(png, 0, buffer, pos, png.Length);
+            pos += png.Length;
+        }
+        return buffer;
     }
 }

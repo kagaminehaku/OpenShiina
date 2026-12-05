@@ -365,14 +365,17 @@ public sealed class GameData : IDisposable
 }
 
 /// <summary>
-/// Where the player keeps its data: %AppData%\OpenShiina (or OPENSHIINA_DATA), with a folder per
-/// kind and game ("scn\Oreimo Plus").
+/// Where the player keeps its data: %AppData%\OpenShiina on Windows, ~/.config/OpenShiina on Linux,
+/// ~/Library/Application Support/OpenShiina on macOS (or OPENSHIINA_DATA), with a folder per kind
+/// and game ("scn/Oreimo Plus").
 /// </summary>
 public static class PlayerFolders
 {
     public static string Root =>
         Environment.GetEnvironmentVariable("OPENSHIINA_DATA") is { Length: > 0 } root ? root
-            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "OpenShiina");
+            : OperatingSystem.IsMacOS()
+                ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Library", "Application Support", "OpenShiina")
+                : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "OpenShiina");
 
     public static string For(string kind, string game)
     {

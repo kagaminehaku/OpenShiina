@@ -4,3 +4,5 @@ build-dev/
 build-mingw*/
 build-android/
 build-linux/
+build-macos*/
+moltenvk/

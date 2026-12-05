@@ -61,6 +61,7 @@ Each under its own license, all of which allow it to be used by GPLv3 software:
 | [NVorbis](https://github.com/NVorbis/NVorbis) | MIT |
 | [Iced](https://github.com/icedland/iced) | MIT |
 | [Silk.NET](https://github.com/dotnet/Silk.NET) | MIT (shaderc: Apache-2.0) |
+| [MoltenVK](https://github.com/KhronosGroup/MoltenVK) (bundled in macOS builds) | Apache-2.0 |
 | [.NET](https://github.com/dotnet/runtime) | MIT |
 
 The C++ core (`native`, for the Switch) includes these in `native/third_party`, each with its

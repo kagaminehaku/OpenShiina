@@ -1,5 +1,5 @@
 // fseeko / ftello (archives over 2 GB): POSIX, which a strict C++20 build leaves out unless asked for
-#ifndef _WIN32
+#if !defined(_WIN32) && !defined(__APPLE__)
 #define _POSIX_C_SOURCE 200809L
 #endif
 

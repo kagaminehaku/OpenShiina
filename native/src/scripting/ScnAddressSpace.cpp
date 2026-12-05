@@ -236,15 +236,19 @@ void ScnAddressSpace::ReleasePart(int part)
 
 #elif !defined(_WIN32)
 
-// Linux and Android: the 4 GB reserved with no access, parts made readable and writable as the
-// scripts reach them; a part let go is given back to the system (its pages read 0 when it is
+// Linux, Android and macOS: the 4 GB reserved with no access, parts made readable and writable as
+// the scripts reach them; a part let go is given back to the system (its pages read 0 when it is
 // committed again, as Windows' decommitted pages do)
 
 void ScnAddressSpace::Prepare() {}
 
 ScnAddressSpace::ScnAddressSpace()
 {
-    void* base = mmap(nullptr, size_t(Size + kGuard), PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
+    int flags = MAP_PRIVATE | MAP_ANONYMOUS;
+#if defined(MAP_NORESERVE) && !defined(__APPLE__)
+    flags |= MAP_NORESERVE;
+#endif
+    void* base = mmap(nullptr, size_t(Size + kGuard), PROT_NONE, flags, -1, 0);
     if (base == MAP_FAILED)
         throw std::bad_alloc();
     m_base = static_cast<uint8_t*>(base);
@@ -270,8 +274,14 @@ void ScnAddressSpace::CommitPart(int part)
 void ScnAddressSpace::ReleasePart(int part)
 {
     uint8_t* at = m_base + (int64_t(part) << kPartBits);
+#ifdef __APPLE__
+    // On macOS, MADV_DONTNEED does not zero pages on the next read: replace the mapping in place
+    // so the pages go back to the system and read as zero when committed again.
+    mmap(at, size_t(kPartSize), PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED, -1, 0);
+#else
     madvise(at, size_t(kPartSize), MADV_DONTNEED);
     mprotect(at, size_t(kPartSize), PROT_NONE);
+#endif
 }
 
 #else

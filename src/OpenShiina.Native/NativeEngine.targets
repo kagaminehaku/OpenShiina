@@ -10,6 +10,8 @@
     <_NativeEngineWinX64 Condition="'$(RuntimeIdentifier)' == 'win-x64' Or ('$(RuntimeIdentifier)' == '' And $([MSBuild]::IsOSPlatform('Windows')) And '$([System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture)' == 'X64')">true</_NativeEngineWinX64>
     <_NativeEngineWinArm64 Condition="'$(RuntimeIdentifier)' == 'win-arm64' Or ('$(RuntimeIdentifier)' == '' And $([MSBuild]::IsOSPlatform('Windows')) And '$([System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture)' == 'Arm64')">true</_NativeEngineWinArm64>
     <_NativeEngineLinuxX64 Condition="'$(RuntimeIdentifier)' == 'linux-x64' Or ('$(RuntimeIdentifier)' == '' And $([MSBuild]::IsOSPlatform('Linux')) And '$([System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture)' == 'X64')">true</_NativeEngineLinuxX64>
+    <_NativeEngineOsxX64 Condition="'$(RuntimeIdentifier)' == 'osx-x64' Or ('$(RuntimeIdentifier)' == '' And $([MSBuild]::IsOSPlatform('OSX')) And '$([System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture)' == 'X64')">true</_NativeEngineOsxX64>
+    <_NativeEngineOsxArm64 Condition="'$(RuntimeIdentifier)' == 'osx-arm64' Or ('$(RuntimeIdentifier)' == '' And $([MSBuild]::IsOSPlatform('OSX')) And '$([System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture)' == 'Arm64')">true</_NativeEngineOsxArm64>
   </PropertyGroup>
 
   <!-- (next to the program also in a single-file publish: a library bundled inside is not loaded
@@ -24,6 +26,18 @@
   </ItemGroup>
   <ItemGroup Condition="'$(_NativeEngineLinuxX64)' == 'true' And Exists('$(_NativeEngineDir)\build-linux\libopenshiina_engine.so')">
     <None Include="$(_NativeEngineDir)\build-linux\libopenshiina_engine.so" Link="libopenshiina_engine.so" CopyToOutputDirectory="PreserveNewest"
+          CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" Visible="false" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(_NativeEngineOsxX64)' == 'true' And Exists('$(_NativeEngineDir)\build-macos-x64\libopenshiina_engine.dylib')">
+    <None Include="$(_NativeEngineDir)\build-macos-x64\libopenshiina_engine.dylib" Link="libopenshiina_engine.dylib" CopyToOutputDirectory="PreserveNewest"
+          CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" Visible="false" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(_NativeEngineOsxArm64)' == 'true' And Exists('$(_NativeEngineDir)\build-macos-arm64\libopenshiina_engine.dylib')">
+    <None Include="$(_NativeEngineDir)\build-macos-arm64\libopenshiina_engine.dylib" Link="libopenshiina_engine.dylib" CopyToOutputDirectory="PreserveNewest"
+          CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" Visible="false" />
+  </ItemGroup>
+  <ItemGroup Condition="('$(_NativeEngineOsxX64)' == 'true' Or '$(_NativeEngineOsxArm64)' == 'true') And !Exists('$(_NativeEngineDir)\build-macos-x64\libopenshiina_engine.dylib') And !Exists('$(_NativeEngineDir)\build-macos-arm64\libopenshiina_engine.dylib') And Exists('$(_NativeEngineDir)\build-macos\libopenshiina_engine.dylib')">
+    <None Include="$(_NativeEngineDir)\build-macos\libopenshiina_engine.dylib" Link="libopenshiina_engine.dylib" CopyToOutputDirectory="PreserveNewest"
           CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" Visible="false" />
   </ItemGroup>
 
