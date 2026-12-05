@@ -58,6 +58,27 @@ ShiinaRio game, Love Revo, not played through yet.
 | ![The home screen in the Shiina theme](docs/images/home.png) | ![The home screen in the Parchment theme](docs/images/theme-parchment.png) | ![The home screen in the Graphite theme](docs/images/theme-graphite.png) |
 | Shiina, the default | Parchment | Graphite |
 
+## Installing
+
+Prebuilt packages for Windows, macOS, Linux, Android and Nintendo Switch are on the
+[Releases](https://github.com/kagaminehaku/OpenShiina/releases) page. You can also install from a
+terminal:
+
+- **macOS & Linux:**
+  ```sh
+  curl -fsSL https://raw.githubusercontent.com/kagaminehaku/OpenShiina/master/install.sh | sh
+  ```
+  Pass `--tools` (`| sh -s -- --tools`) to also install OpenShiina Tools, or `--uninstall` to remove.
+- **Debian / Ubuntu (`.deb`):** download `OpenShiina-<version>-linux-x64.deb` from Releases and run:
+  ```sh
+  sudo apt install ./OpenShiina-<version>-linux-x64.deb
+  ```
+- **Windows (PowerShell):**
+  ```powershell
+  irm https://raw.githubusercontent.com/kagaminehaku/OpenShiina/master/install.ps1 | iex
+  ```
+  Pass `-Tools` to also install OpenShiina Tools, or `-Uninstall` to remove.
+
 ## Building
 
 Requires the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0).
@@ -71,8 +92,8 @@ dotnet build -c Release
 - The Android player is built on its own (it needs the .NET Android workload):
   `dotnet workload install android`, then `dotnet build src/OpenShiina.Android -c Release`; the
   APK goes to `bin/Release/OpenShiina.Android/`.
-- Pushing a tag `v*` has GitHub Actions build the player for Windows and Linux and the APK, and
-  publish them as a release.
+- Pushing a tag `v*` has GitHub Actions build the player for Windows, macOS, Linux (`.tar.gz` and
+  `.deb`), Android (`.apk`) and Nintendo Switch (`.nro` / `.nsp`), and publish them as a release.
 
 The projects: `src/OpenShiina.Core` (the engine: archives, decoders, the SCN interpreter and its
 x86 translator), `src/OpenShiina.App` (the player on [Avalonia](https://avaloniaui.net), shared by
@@ -92,8 +113,8 @@ every platform), `src/OpenShiina.Desktop` (Windows, Linux, macOS), `src/OpenShii
   Menu, Auto, Skip, Log and Exit.
 - **Settings:** the theme and language, the graphics (sharp scaling, FSR 1 or Anime4K upscaling,
   the frame rate), the game controller, the file cache.
-- **Saves** are kept in `%AppData%\OpenShiina` (Linux: `~/.config/OpenShiina`). On Android they
-  are backed up with the phone.
+- **Saves** are kept in `%AppData%\OpenShiina` (macOS: `~/Library/Application Support/OpenShiina`,
+  Linux: `~/.config/OpenShiina`). On Android they are backed up with the phone.
 - **Fonts:** on Linux, install a Japanese font (`fonts-noto-cjk` or `fonts-ipafont`).
 
 Every setting, the controls, where the logs go and the environment variables for tests are in

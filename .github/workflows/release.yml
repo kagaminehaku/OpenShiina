@@ -2,11 +2,13 @@
 #   OpenShiina-<version>-windows-x64.zip       the Avalonia player for Windows
 #   OpenShiina-<version>-windows-arm64.zip     the same for Windows on ARM (Snapdragon...)
 #   OpenShiina-<version>-linux-x64.tar.gz      the Avalonia player for Linux
+#   OpenShiina-<version>-linux-x64.deb         the Avalonia player for Debian / Ubuntu (apt)
 #   OpenShiina-<version>-macos-arm64.tar.gz    the Avalonia player for macOS (Apple Silicon, .app)
 #   OpenShiina-<version>-macos-x64.tar.gz      the Avalonia player for macOS (Intel, .app)
 #   OpenShiinaTools-<version>-windows-x64.zip  OpenShiina Tools (archives, translations) for Windows
 #   OpenShiinaTools-<version>-windows-arm64.zip the same for Windows on ARM
 #   OpenShiinaTools-<version>-linux-x64.tar.gz OpenShiina Tools for Linux
+#   OpenShiinaTools-<version>-linux-x64.deb    OpenShiina Tools for Debian / Ubuntu (apt)
 #   OpenShiinaTools-<version>-macos-arm64.tar.gz OpenShiina Tools for macOS (Apple Silicon, .app)
 #   OpenShiinaTools-<version>-macos-x64.tar.gz OpenShiina Tools for macOS (Intel, .app)
 #   OpenShiina-<version>-android.apk           the Android player (CoreCLR: arm64, x64)
@@ -29,6 +31,9 @@
 # The NSP is packed with a console's keys, which are never in the repository: the secret
 #   SWITCH_PROD_KEYS          prod.keys as Lockpick_RCM writes it (its text, as it is)
 # Without it only the .nro is built.
+#
+# When the secret HOMEBREW_TAP_TOKEN (a PAT with contents:write on kagaminehaku/homebrew-tap) is
+# set, publishing a v* tag also updates Casks/openshiina.rb and Casks/openshiina-tools.rb there.
 
 name: Release
 
@@ -152,6 +157,8 @@ jobs:
           mkdir -p dist
           tar -czf "dist/OpenShiina-$VERSION-linux-x64.tar.gz" -C out OpenShiina
           tar -czf "dist/OpenShiinaTools-$VERSION-linux-x64.tar.gz" -C out OpenShiinaTools
+          bash tools/package-deb.sh out/OpenShiina "dist/OpenShiina-$VERSION-linux-x64.deb" openshiina OpenShiina OpenShiina "$VERSION" src/OpenShiina.App/Resources/icon.png "Player for ShiinaRio visual novels"
+          bash tools/package-deb.sh out/OpenShiinaTools "dist/OpenShiinaTools-$VERSION-linux-x64.deb" openshiina-tools OpenShiinaTools "OpenShiina Tools" "$VERSION" src/OpenShiina.Tools/Resources/icon.png "Archive and translation tools for ShiinaRio visual novels"
       - uses: actions/upload-artifact@v4
         with:
           name: linux
@@ -318,14 +325,19 @@ jobs:
 
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [windows, linux, macos, android, switch]
+    needs: [version, windows, linux, macos, android, switch]
     runs-on: ubuntu-latest
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
     steps:
       # The release's text: .github/release-notes/<tag>.md, written for it (what was added, fixed,
       # improved); no file, no release
       - uses: actions/checkout@v4
         with:
-          sparse-checkout: .github/release-notes
+          sparse-checkout: |
+            .github/release-notes
+            tools/generate-cask.sh
       - name: Release notes
         run: |
           notes=".github/release-notes/${GITHUB_REF_NAME}.md"
@@ -338,3 +350,24 @@ jobs:
         with:
           files: dist/*
           body_path: .github/release-notes/${{ github.ref_name }}.md
+      - name: Update Homebrew tap
+        if: env.HOMEBREW_TAP_TOKEN != ''
+        run: |
+          sha() { sha256sum "$1" | awk '{print $1}'; }
+          arm_sha="$(sha "dist/OpenShiina-$VERSION-macos-arm64.tar.gz")"
+          x64_sha="$(sha "dist/OpenShiina-$VERSION-macos-x64.tar.gz")"
+          tools_arm_sha="$(sha "dist/OpenShiinaTools-$VERSION-macos-arm64.tar.gz")"
+          tools_x64_sha="$(sha "dist/OpenShiinaTools-$VERSION-macos-x64.tar.gz")"
+          git clone "https://x-access-token:${HOMEBREW_TAP_TOKEN}@github.com/kagaminehaku/homebrew-tap.git" "$RUNNER_TEMP/tap"
+          mkdir -p "$RUNNER_TEMP/tap/Casks"
+          bash tools/generate-cask.sh openshiina OpenShiina OpenShiina.app OpenShiina "$VERSION" "$arm_sha" "$x64_sha" \
+            "Unofficial player for ShiinaRio visual novels" > "$RUNNER_TEMP/tap/Casks/openshiina.rb"
+          bash tools/generate-cask.sh openshiina-tools OpenShiinaTools OpenShiinaTools.app "OpenShiina Tools" "$VERSION" "$tools_arm_sha" "$tools_x64_sha" \
+            "Archive and translation tools for ShiinaRio visual novels" > "$RUNNER_TEMP/tap/Casks/openshiina-tools.rb"
+          git -C "$RUNNER_TEMP/tap" config user.name "kagaminehaku"
+          git -C "$RUNNER_TEMP/tap" config user.email "blomaway@gmail.com"
+          git -C "$RUNNER_TEMP/tap" add Casks/openshiina.rb Casks/openshiina-tools.rb
+          if ! git -C "$RUNNER_TEMP/tap" diff --cached --quiet; then
+            git -C "$RUNNER_TEMP/tap" commit -m "openshiina $VERSION"
+            git -C "$RUNNER_TEMP/tap" push
+          fi
