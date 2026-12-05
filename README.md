@@ -1,230 +1,155 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/logo/wordmark-dark.svg">
-    <img src="docs/logo/wordmark-light.svg" alt="OpenShiina" width="480">
+    <img src="docs/logo/wordmark-light.svg" alt="OpenShiina" width="460">
   </picture>
 </p>
 
-# OpenShiina
-
-An unofficial, open-source player for visual novels made with the ShiinaRio (椎名里緒) engine.
-It reads the game's own files and runs the game's own scripts (the engine's SCN bytecode, with the
-x86 code embedded in it), so the title screen, effects, text, menus, saves and settings are the
-game's own.
-
 <p align="center">
-  <img src="docs/images/home.png" alt="OpenShiina's home screen: the games as tiles, the chosen one's card with Play" width="860">
+  An unofficial, open-source player for visual novels made with the <strong>ShiinaRio (椎名里緒)</strong> engine.<br>
+  Runs the games' original files and SCN scripts directly — no Windows compatibility layer or emulator.
 </p>
 
-## Why OpenShiina
+<p align="center">
+  <a href="https://github.com/kagaminehaku/OpenShiina/releases">Releases</a> ·
+  <a href="docs/compatibility.md">Compatibility (164 games)</a> ·
+  <a href="docs/player.md">Player Guide</a> ·
+  <a href="docs/tools.md">Tools &amp; Translations</a> ·
+  <a href="CHANGELOG.md">Changelog</a>
+</p>
 
-The ShiinaRio engine runs only on 32-bit Windows, through old Windows APIs, and some of its games
-ask for their disc. OpenShiina keeps these games playable:
+<p align="center">
+  <img src="docs/images/home.png" alt="OpenShiina home screen" width="840">
+</p>
 
-- **On today's machines and on phones:** Windows, Linux and Android, from the same game files,
-  with no Windows layer or emulator in between; and, as homebrew, the Nintendo Switch
-  ([docs/switch.md](docs/switch.md)).
-- **As the games were made:** it runs their own scripts rather than retelling the story, so the
-  effects, menus and saves are the original ones.
-- **In other languages:** translations sit beside the game and are read as it plays, without
-  touching its files.
-- **For keeping:** the engine's behaviour is written down in
-  [docs/engine-notes.md](docs/engine-notes.md), so these games do not depend on one old executable.
+- **Cross-platform:** Windows (x64, ARM64), macOS (Apple Silicon, Intel), Linux, Android, and [Nintendo Switch](docs/switch.md) — powered by a shared C++ engine core (`native/`).
+- **Original behaviour:** executes the games' own SCN bytecode and embedded x86 routines, keeping original menus, effects, saves, and settings.
+- **Broad compatibility:** **164 games (167 releases)** play through across engine versions **2.02–2.50** ([full list](docs/compatibility.md)).
+- **Non-destructive translations:** built-in support for shared and local translation folders without modifying game files.
 
-**Status:** early. What changed in each version is in [CHANGELOG.md](CHANGELOG.md), and what is
-planned next in [docs/todo.md](docs/todo.md).
+> OpenShiina contains no game data — you need your own copy of the game. Status: early development (see [CHANGELOG.md](CHANGELOG.md) and [docs/todo.md](docs/todo.md)).
 
-You need your own installed copy of the game. OpenShiina contains no game data.
+## Install
 
-## Games
+Download prebuilt packages for all platforms (including Android `.apk` and Switch `.nro`/`.nsp`) from [Releases](https://github.com/kagaminehaku/OpenShiina/releases), or install from a terminal:
 
-164 games (167 releases) play through on Windows, Linux and Android. Engine versions 2.02 to
-2.20, 2.30, 2.31, 2.33 to 2.39 and 2.40 to 2.50 run. OpenShiina opens the archives of 1 more
-ShiinaRio game, Love Revo, not played through yet.
+- **macOS & Linux** (add `| sh -s -- --tools` for OpenShiina Tools, `--uninstall` to remove):
+  ```sh
+  curl -fsSL https://raw.githubusercontent.com/kagaminehaku/OpenShiina/master/install.sh | sh
+  ```
+- **Debian / Ubuntu (`.deb`):**
+  ```sh
+  sudo apt install ./OpenShiina-<version>-linux-x64.deb
+  ```
+- **Windows (PowerShell)** (pass `-Tools` for OpenShiina Tools, `-Uninstall` to remove):
+  ```powershell
+  irm https://raw.githubusercontent.com/kagaminehaku/OpenShiina/master/install.ps1 | iex
+  ```
 
-**Every game, with its engine version and how far it was checked: [docs/compatibility.md](docs/compatibility.md).**
+## Quick Start
+
+1. Open **OpenShiina** and click **Add games…**, then pick a game folder (containing its `.exe` and `.WAR` files) or a parent folder with several games.
+2. Select a game and click **Play**.
+3. Quit the game to return to the library.
+
+| Platform | Saves & Settings | Notes |
+|---|---|---|
+| **Windows** | `%AppData%\OpenShiina` | Keyboard, mouse, game controllers |
+| **macOS** | `~/Library/Application Support/OpenShiina` | Bundles MoltenVK; first manual download may need *Privacy & Security → Open Anyway* |
+| **Linux** | `~/.config/OpenShiina` | Install a Japanese font (`fonts-noto-cjk` or `fonts-ipafont`) |
+| **Android** | App storage (backed up with phone) | Tap to click, two-finger scroll for wheel/backlog, side action bar |
+| **Switch** | `sdmc:/OpenShiina` | Homebrew `.nro` / `.nsp` — see [docs/switch.md](docs/switch.md) |
+
+Full controls, graphics settings (sharp scaling, FSR 1, Anime4K), logs, and environment variables: **[docs/player.md](docs/player.md)**.
 
 ## Screenshots
 
 | | |
 |---|---|
-| ![Maki Fes!'s title screen, run by OpenShiina at 60 frames a second](docs/images/game-maki-fes.png) | ![The settings page, its Graphics section](docs/images/settings.png) |
-| Maki Fes! (GRAND†CROSS, 2014) running its own scripts | Settings, page by page |
-| ![The home screen on an Android phone held sideways](docs/images/android-home.png) | ![Maki Fes!'s title screen on a Galaxy S7, at 60 frames a second](docs/images/android-maki-fes.png) |
-| On Android: a Galaxy S7, from 2016 | Maki Fes! on the same phone, 60 frames a second |
+| ![Maki Fes! running at 60 fps](docs/images/game-maki-fes.png) | ![Graphics settings](docs/images/settings.png) |
+| *Maki Fes!* (GRAND†CROSS, 2014) at 60 fps | Settings |
+| ![Android home screen](docs/images/android-home.png) | ![Maki Fes! on Android](docs/images/android-maki-fes.png) |
+| Android (Galaxy S7) | *Maki Fes!* on Android at 60 fps |
+
+<details>
+<summary>Themes (Shiina, Parchment, Graphite)</summary>
 
 | | | |
 |---|---|---|
-| ![The home screen in the Shiina theme](docs/images/home.png) | ![The home screen in the Parchment theme](docs/images/theme-parchment.png) | ![The home screen in the Graphite theme](docs/images/theme-graphite.png) |
-| Shiina, the default | Parchment | Graphite |
+| ![Shiina theme](docs/images/home.png) | ![Parchment theme](docs/images/theme-parchment.png) | ![Graphite theme](docs/images/theme-graphite.png) |
+| Shiina (default) | Parchment | Graphite |
 
-## Installing
+</details>
 
-Prebuilt packages for Windows, macOS, Linux, Android and Nintendo Switch are on the
-[Releases](https://github.com/kagaminehaku/OpenShiina/releases) page. You can also install from a
-terminal:
+## OpenShiina Tools & Translations
 
-- **macOS & Linux:**
-  ```sh
-  curl -fsSL https://raw.githubusercontent.com/kagaminehaku/OpenShiina/master/install.sh | sh
-  ```
-  Pass `--tools` (`| sh -s -- --tools`) to also install OpenShiina Tools, or `--uninstall` to remove.
-- **Debian / Ubuntu (`.deb`):** download `OpenShiina-<version>-linux-x64.deb` from Releases and run:
-  ```sh
-  sudo apt install ./OpenShiina-<version>-linux-x64.deb
-  ```
-- **Windows (PowerShell):**
-  ```powershell
-  irm https://raw.githubusercontent.com/kagaminehaku/OpenShiina/master/install.ps1 | iex
-  ```
-  Pass `-Tools` to also install OpenShiina Tools, or `-Uninstall` to remove.
+**OpenShiina Tools** (the successor to [GrandCrossExtractor](https://github.com/kagaminehaku/GrandCrossExtractor)) inspects game archives and creates translations — see the full illustrated guide in **[docs/tools.md](docs/tools.md)**.
 
-## Building
-
-Requires the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0).
-
-```
-dotnet build -c Release
-```
-
-- The player goes to `bin/Release/OpenShiina.Desktop/` (`OpenShiina`), OpenShiina Tools to
-  `bin/Release/OpenShiina.Tools/` (`OpenShiinaTools`).
-- The Android player is built on its own (it needs the .NET Android workload):
-  `dotnet workload install android`, then `dotnet build src/OpenShiina.Android -c Release`; the
-  APK goes to `bin/Release/OpenShiina.Android/`.
-- Pushing a tag `v*` has GitHub Actions build the player for Windows, macOS, Linux (`.tar.gz` and
-  `.deb`), Android (`.apk`) and Nintendo Switch (`.nro` / `.nsp`), and publish them as a release.
-
-The projects: `src/OpenShiina.Core` (the engine: archives, decoders, the SCN interpreter and its
-x86 translator), `src/OpenShiina.App` (the player on [Avalonia](https://avaloniaui.net), shared by
-every platform), `src/OpenShiina.Desktop` (Windows, Linux, macOS), `src/OpenShiina.Android`,
-`src/OpenShiina.Tools`. iOS is planned.
-
-## Usage
-
-1. Run `OpenShiina` and click **Add games…**: choose a game's folder (the one with its `.exe` and
-   `.WAR` files), or a folder with several games in it.
-2. Click a game's tile, then **Play**. The game runs its own scripts: its menus, saves and
-   settings are the original ones.
-3. Quit the game to come back to the list.
-
-- **Controls:** keyboard, mouse and game controllers as in the game. On Android a tap clicks, two
-  fingers moved up or down turn the wheel (down opens the backlog), and the bar on the right has
-  Menu, Auto, Skip, Log and Exit.
-- **Settings:** the theme and language, the graphics (sharp scaling, FSR 1 or Anime4K upscaling,
-  the frame rate), the game controller, the file cache.
-- **Saves** are kept in `%AppData%\OpenShiina` (macOS: `~/Library/Application Support/OpenShiina`,
-  Linux: `~/.config/OpenShiina`). On Android they are backed up with the phone.
-- **Fonts:** on Linux, install a Japanese font (`fonts-noto-cjk` or `fonts-ipafont`).
-
-Every setting, the controls, where the logs go and the environment variables for tests are in
-[docs/player.md](docs/player.md).
-
-## OpenShiina Tools
-
-OpenShiina Tools opens a game's archives and translates games. **The full guide, with pictures,
-is [docs/tools.md](docs/tools.md).** It was [GrandCrossExtractor](https://github.com/kagaminehaku/GrandCrossExtractor);
-it now runs on Avalonia and the player's engine, so it opens every game the player knows.
-
-<p align="center">
-  <img src="docs/images/tools-archives.png" alt="OpenShiina Tools, Archives tab: Maki Fes!'s pictures, a character's sprite previewed" width="860">
-</p>
-
-- **Browse** a game's `.WAR` archives (or a single `.S25` picture): search the files, see the
-  pictures frame by frame, play the sounds, read the scripts.
-- **Extract** files as they are stored or converted: S25 / MI4 to PNG, OGV to OGG, PAD to WAV.
-  **Compose layers** saves event pictures and sprites whole, as the story shows them.
-- **Repack** edited files into a new archive (WARC 1.7), pictures from PNG files of their frames.
-  Each one is checked before it is saved.
-- **Translate** a game in the Translation tab, below.
-
-## Translations
-
-To translate a game, open the **Translation** tab of OpenShiina Tools and choose the game's
-folder:
-
-1. The tools read the game's scenarios and make the translation's tables in a `translation`
-   folder inside the game folder.
-2. Translate line by line in the tab, then the speakers' names and the texts the scripts draw
-   themselves (choices, menus). Every change is saved as you type.
-3. **▶ Play** plays the game in a window of the tools, as OpenShiina does, with the translation
-   as it is. While it plays, what you save reaches it from its next scenario, and a button goes
-   to the line it shows. Right-click a line, **▶ Play from here** (experimental): the game opens straight at that line.
+- **Browse & Extract:** view `.WAR` archives and `.S25` sprites frame by frame, play audio, read scripts, and export converted files (`S25`/`MI4` → PNG, `OGV` → OGG, `PAD` → WAV, plus **Compose layers**).
+- **Repack:** rebuild modified files and PNG frames into validated WARC 1.7 archives.
+- **Translate:** export scenario text to plain UTF-8 TSV tables in `<game>/translation/`, edit line by line, and test live with **▶ Play** or **▶ Play from here**. Share translations by sharing just the `translation` folder.
 
 | | |
 |---|---|
-| ![The Translation tab: Maki Fes!'s first lines translated into English](docs/images/tools-translation.png) | ![Maki Fes! played from the tools with the translation: Maki's name and line in English](docs/images/tools-translation-play.png) |
-| The Translation tab | The same lines in the game |
+| ![OpenShiina Tools Archives tab](docs/images/tools-archives.png) | ![Translation tab and live preview](docs/images/tools-translation-play.png) |
+| Archives & sprite preview | Live translated playback |
 
-To share a translation, share the `translation` folder: it goes into the game's folder, and the
-game's own files stay as they are. The tables are plain text (UTF-8, tabs between the fields), so
-they can also be filled in a spreadsheet or a translation tool. Every step, and the files the
-player reads, are in [docs/tools.md](docs/tools.md#translation-translate-a-game).
+## Building
+
+Requires the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0) (and CMake + Ninja + a C++20 compiler to build the C++ engine library in `native/`):
+
+```sh
+# Build the C++ engine library (build-linux on Linux, build-macos on macOS, build-mingw on Windows)
+cmake -S native -B native/build-macos -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build native/build-macos --target openshiina_engine
+
+# Build Desktop player and OpenShiina Tools
+dotnet build src/OpenShiina.Desktop -c Release
+dotnet build src/OpenShiina.Tools -c Release
+```
+
+<details>
+<summary>Project layout, Android & Switch builds</summary>
+
+- `native/` — shared C++20 engine core (`openshiina_engine` library) and Nintendo Switch player (`native/build-switch.sh`).
+- `src/OpenShiina.App` — shared [Avalonia](https://avaloniaui.net) UI (Windows, macOS, Linux, Android; iOS planned).
+- `src/OpenShiina.Desktop` — desktop entry point (`bin/Release/OpenShiina.Desktop/OpenShiina`).
+- `src/OpenShiina.Tools` — OpenShiina Tools (`bin/Release/OpenShiina.Tools/OpenShiinaTools`).
+- `src/OpenShiina.Android` — Android player (`dotnet workload install android`, then `dotnet build src/OpenShiina.Android -c Release`).
+- `src/OpenShiina.Native` / `src/OpenShiina.Gpu` / `src/OpenShiina.Core` — C++ interop, Vulkan/MoltenVK compute shaders, and core types.
+
+Pushing a `v*` tag triggers [`.github/workflows/release.yml`](.github/workflows/release.yml) to build and publish packages for Windows, macOS, Linux (`.tar.gz` & `.deb`), Android, and Switch.
+
+</details>
 
 ## Documentation
 
-- [`docs/compatibility.md`](docs/compatibility.md): which games play, and how far each was checked,
-  on which platforms.
-- [`docs/player.md`](docs/player.md): the player in full: the home screen, controls, settings,
-  saves, environment variables.
-- [`docs/tools.md`](docs/tools.md): how to use OpenShiina Tools, with pictures: archives,
-  extracting, repacking, translating a game.
-- [`docs/adding-a-game.md`](docs/adding-a-game.md): how a new game is tried, fixed and recorded,
-  with the tools that do it (`tests/newgame.ps1`, ScnTools).
-- [`docs/todo.md`](docs/todo.md): what is planned and not done yet.
-- [`docs/engine-notes.md`](docs/engine-notes.md): what is known about the engine's archives,
-  images, scenario commands, SCN bytecode and screens.
-- `tools/ScnTools`: disassembler for SCN bytecode; `opcheck` lists what of a game's scripts the
-  player does not run yet.
-- `tools/LogoGen`: draws the logo (a locked book whose keyhole is a shii nut, 椎 as in Shiina;
-  OpenShiina Tools' icon adds a quill; the wordmark's red S, i, n spell the sin in the name, in
-  Cinzel, or Playfair Display with `--font playfair`) into `docs/logo`, the players' and the
-  tools' icons and the Android icons: `dotnet run --project tools/LogoGen`.
-- `tools/GdiEllipseCheck`: compares the players' own ellipses with GDI's (run it on Windows).
-- `tools/SchemeImport`: brings the ShiinaRio schemes of GARbro's `Formats.dat` into
-  `Formats.Json` (keeps ours, adds the others; see docs/engine-notes.md section 1).
-- `tests/OpenShiina.ScnBoot`: runs a game's scripts without a screen, presses keys and clicks
-  at given frames, saves screenshots, and reports what the engine ran.
-- `tests/sweep.ps1 -Folder <game folder>`: runs every scenario of a game through ScnBoot and
-  says which stopped or stood still, with the slowest frames
-  ([docs/compatibility.md](docs/compatibility.md#sweeping)).
+| Document | Contents |
+|---|---|
+| [docs/compatibility.md](docs/compatibility.md) | Tested games, engine versions, and platform notes |
+| [docs/player.md](docs/player.md) | Controls, settings, saves, logs, environment variables |
+| [docs/tools.md](docs/tools.md) | Extracting, repacking, and translating games |
+| [docs/switch.md](docs/switch.md) | Nintendo Switch homebrew build and usage |
+| [docs/engine-notes.md](docs/engine-notes.md) | ShiinaRio archives, formats, SCN bytecode, and screen specs |
+| [docs/adding-a-game.md](docs/adding-a-game.md) | Adding and verifying support for a new game |
+| [docs/hybrid.md](docs/hybrid.md) | Shared C++ core architecture and migration plan |
+| [docs/todo.md](docs/todo.md) | Planned features and open work |
 
-## Credits
+<details>
+<summary>Developer tools & test harnesses</summary>
 
-- Archive formats and encryption schemes are based on [GARbro](https://github.com/morkt/GARbro) by morkt;
-  the schemes of the other ShiinaRio games come from GARbro-Mod's scheme database.
-- Started from [GrandCrossExtractor](https://github.com/kagaminehaku/GrandCrossExtractor), which OpenShiina Tools carries on.
-- The sound of movies is decoded with [NLayer](https://github.com/naudio/NLayer) (MIT).
-- Windows Media movies (ASF, WMV3 / VC-1 video, WMA and WMA Pro sound) are decoded by C# ports of
-  [FFmpeg](https://ffmpeg.org)'s decoders (LGPL 2.1 or later).
-- The player uses [Avalonia](https://avaloniaui.net) (MIT), [SkiaSharp](https://github.com/mono/SkiaSharp) (MIT)
-  and [SDL3](https://libsdl.org) through [SDL3-CS](https://github.com/ppy/SDL3-CS) (zlib, MIT).
-- Ellipses without Windows flatten their curves with GDI's Bézier flattener as kept in
-  [WPF](https://github.com/dotnet/wpf)'s bezier.cpp (MIT, .NET Foundation).
-- The wordmark's letters are [Cinzel](https://github.com/NDISCOVER/Cinzel) (the logo's fonts,
-  Cinzel and [Playfair Display](https://github.com/clauseggers/Playfair-Display), are in
-  `tools/LogoGen/Fonts` under the SIL Open Font License 1.1).
-- The FSR 1 upscaler (EASU and RCAS) is ported from AMD's
-  [FidelityFX FSR](https://github.com/GPUOpen-Effects/FidelityFX-FSR) `ffx_fsr1.h` (MIT, Advanced Micro
-  Devices), the Anime4K one from [Anime4K](https://github.com/bloc97/Anime4K)'s Upscale CNN x2 (S)
-  (MIT, bloc97).
+- `tools/ScnTools` — SCN bytecode disassembler and `opcheck` / `routines` analyzers.
+- `tools/LogoGen` — regenerates SVGs, PNGs, `.ico`, `.icns`, and Android icons (`dotnet run --project tools/LogoGen`).
+- `tools/SchemeImport` — imports ShiinaRio schemes from GARbro `Formats.dat` into `Formats.Json`.
+- `tools/GdiEllipseCheck` — compares software ellipses against Windows GDI.
+- `tests/OpenShiina.ScnBoot` / `tests/OpenShiina.NativeBoot` / `tests/sweep.ps1` — headless scenario runners and full-game sweeps.
 
-## License
+</details>
 
-Copyright (C) 2026 kagaminehaku
+## Credits & License
 
-OpenShiina is free software: you can redistribute it and/or modify it under the terms of the
-GNU General Public License as published by the Free Software Foundation, either version 3 of the
-License, or (at your option) any later version. It is distributed in the hope that it will be
-useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
-FOR A PARTICULAR PURPOSE. See [LICENSE](LICENSE) for the GNU General Public License.
+OpenShiina builds on [GARbro](https://github.com/morkt/GARbro) / GARbro-Mod (archive formats & schemes), [FFmpeg](https://ffmpeg.org) (WMV3/WMA decoders), [WPF](https://github.com/dotnet/wpf) (`bezier.cpp`), [FidelityFX FSR](https://github.com/GPUOpen-Effects/FidelityFX-FSR), [Anime4K](https://github.com/bloc97/Anime4K), [Avalonia](https://avaloniaui.net), [SkiaSharp](https://github.com/mono/SkiaSharp), [SDL3](https://libsdl.org) ([SDL3-CS](https://github.com/ppy/SDL3-CS)), [MoltenVK](https://github.com/KhronosGroup/MoltenVK), [NLayer](https://github.com/naudio/NLayer), and [Cinzel](https://github.com/NDISCOVER/Cinzel) / [Playfair Display](https://github.com/clauseggers/Playfair-Display). Full attributions and licenses are in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
 
-Versions up to 0.6.0 were released under the MIT License, and stay under it. The code ported
-from GARbro, WPF, FidelityFX FSR and Anime4K keeps its MIT notices, and that ported from FFmpeg
-its LGPL one, in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+Copyright (C) 2026 kagaminehaku. Licensed under the **GNU General Public License v3.0 or later** ([LICENSE](LICENSE)); versions up to 0.6.0 remain under the MIT License.
 
-## Disclaimer
-
-OpenShiina is not affiliated with, endorsed or sponsored by the developers of the ShiinaRio
-engine or by any game publisher. All trademarks belong to their owners. Use it only with games
-you own.
+*Disclaimer: OpenShiina is not affiliated with, endorsed, or sponsored by the developers of the ShiinaRio engine or any game publisher. All trademarks belong to their respective owners. Use it only with games you own.*
