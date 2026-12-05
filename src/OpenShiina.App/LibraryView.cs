@@ -38,8 +38,11 @@ public sealed partial class LibraryView : UserControl
     private readonly Border m_detail = new();
     private readonly ColumnDefinition m_detailColumn = new(380, GridUnitType.Pixel);
     private readonly ColumnDefinition m_railColumn = new(64, GridUnitType.Pixel);
+    private readonly Border m_rail;
     private readonly Control m_wordmark;
     private readonly Button m_railLibrary, m_railSettings;
+    private Avalonia.Controls.Platform.IInsetsManager? m_insets;
+    private Thickness m_safeArea;
     private readonly TextBlock m_empty = new()
     {
         Text = Strings.NoGamesYet,
@@ -124,6 +127,13 @@ public sealed partial class LibraryView : UserControl
             m_window?.AddHandler(KeyDownEvent, FindKey);
             if (m_window is Window window)
                 window.Activated += OnWindowActivated;
+            if (PlayerPlatform.Touch && m_window?.InsetsManager is { } insets)
+            {
+                m_insets = insets;
+                insets.SafeAreaChanged += OnSafeAreaChanged;
+                m_safeArea = insets.SafeAreaPadding;
+                Arrange(Bounds.Size);
+            }
             PlayerPlatform.ActiveChanged += OnActiveChanged;
             LookOnline();
         };
@@ -132,6 +142,11 @@ public sealed partial class LibraryView : UserControl
             m_window?.RemoveHandler(KeyDownEvent, FindKey);
             if (m_window is Window window)
                 window.Activated -= OnWindowActivated;
+            if (m_insets != null)
+            {
+                m_insets.SafeAreaChanged -= OnSafeAreaChanged;
+                m_insets = null;
+            }
             PlayerPlatform.ActiveChanged -= OnActiveChanged;
             m_window = null;
         };
@@ -142,7 +157,7 @@ public sealed partial class LibraryView : UserControl
         add.Click += (_, _) => AddRequested?.Invoke();
         m_railSettings = RailButton(Icons.Settings, Strings.Settings, PlayerTheme.Keys.Ink);
         m_railSettings.Click += (_, _) => OpenSettings(SettingsPages.Appearance);
-        var rail = new Border
+        m_rail = new Border
         {
             BorderThickness = new Thickness(0, 0, 1, 0),
             Child = new StackPanel
@@ -184,7 +199,7 @@ public sealed partial class LibraryView : UserControl
         };
         Grid.SetColumnSpan(m_wordmark, 2);
         m_page.Content = m_home;
-        var layout = new Grid { ColumnDefinitions = { m_railColumn, new ColumnDefinition(GridLength.Star) }, Children = { rail, m_page } };
+        var layout = new Grid { ColumnDefinitions = { m_railColumn, new ColumnDefinition(GridLength.Star) }, Children = { m_rail, m_page } };
         Grid.SetColumn(m_page, 1);
         Content = new Grid { Children = { layout, m_toast, m_overlay } };
         SizeChanged += (_, e) => Arrange(e.NewSize);
@@ -203,16 +218,28 @@ public sealed partial class LibraryView : UserControl
 
     // ---- The layout
 
+    private void OnSafeAreaChanged(object? sender, Avalonia.Controls.Platform.SafeAreaChangedArgs e)
+    {
+        m_safeArea = e.SafeAreaPadding;
+        Arrange(Bounds.Size);
+    }
+
     /// <summary>The columns and tiles for the view's size: a phone held sideways has a narrower rail, two columns of tiles and a wider card.</summary>
     private void Arrange(Size size)
     {
+        var safe = m_safeArea;
         bool compact = PlayerPlatform.Touch || size.Width < 720 || size.Height < 480;
         double rail = compact ? 60 : 68;
         // (a view not laid out yet: Android's first pass can be empty)
-        if (size.Width < rail + 200 || size.Height < 100)
+        if (size.Width < rail + safe.Left + safe.Right + 200 || size.Height < safe.Top + safe.Bottom + 100)
             return;
-        m_railColumn.Width = new GridLength(rail);
-        double room = size.Width - rail;
+        // The rail's surface fills behind a left cutout while its buttons sit clear of it;
+        // a right cutout (rotated 180°) pads the page so the Play button and settings stay clear
+        m_rail.Padding = new Thickness(safe.Left, safe.Top, 0, safe.Bottom);
+        m_page.Padding = new Thickness(0, safe.Top, safe.Right, safe.Bottom);
+        m_railColumn.Width = new GridLength(rail + safe.Left);
+        double room = size.Width - rail - safe.Left - safe.Right;
+        double height = size.Height - safe.Top - safe.Bottom;
         double detail = compact ? Math.Round(room * 0.52) : Math.Clamp(Math.Round(room * 0.4), 300, 520);
         m_detailColumn.Width = new GridLength(detail);
         double gap = compact ? 12 : 20;
@@ -226,7 +253,7 @@ public sealed partial class LibraryView : UserControl
         double width = Math.Max(80, Math.Floor(list / columns));
         m_tiles.ItemWidth = width;
         // (two rows on a phone, under the search bar)
-        m_tiles.ItemHeight = compact ? Math.Clamp(Math.Floor((size.Height - 2 * gap - SearchBarHeight) / 2), 112, 170) : Math.Round(width * 0.9);
+        m_tiles.ItemHeight = compact ? Math.Clamp(Math.Floor((height - 2 * gap - SearchBarHeight) / 2), 112, 170) : Math.Round(width * 0.9);
         if (compact != m_compact)
         {
             m_compact = compact;

@@ -7,6 +7,7 @@
 using Android.App;
 using Android.Content.PM;
 using Android.OS;
+using Android.Views;
 using Avalonia.Android;
 using OpenShiina.App;
 
@@ -31,6 +32,12 @@ public sealed class MainActivity : AvaloniaMainActivity
     {
         Current = this;
         base.OnCreate(savedInstanceState);
+        // Draw into the display cutout area (punch-hole / notch) on Android 9+ too, so there is
+        // no blank letterbox strip beside the app in landscape
+        if (OperatingSystem.IsAndroidVersionAtLeast(28) && Window?.Attributes is { } attrs)
+            attrs.LayoutInDisplayCutoutMode = OperatingSystem.IsAndroidVersionAtLeast(30)
+                ? LayoutInDisplayCutoutMode.Always
+                : LayoutInDisplayCutoutMode.ShortEdges;
         // The volume buttons change the media volume (the game's sound), also between sounds
         VolumeControlStream = global::Android.Media.Stream.Music;
     }

@@ -156,11 +156,12 @@ public sealed partial class GameView
         UpdateTouchBar();
         if (!PlayerPlatform.Touch || TopLevel.GetTopLevel(this) is not { } top)
             return;
-        // The game draws edge to edge; the system bars stay hidden in the library too
+        // Edge to edge and no system bars in both the library and the game
         if (top.InsetsManager is { } insets)
         {
-            insets.DisplayEdgeToEdgePreference = playing;
+            insets.DisplayEdgeToEdgePreference = true;
             insets.IsSystemBarVisible = false;
+            insets.SystemBarColor = Colors.Transparent;
         }
         m_keepAwake?.Dispose();
         m_keepAwake = null;

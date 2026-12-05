@@ -55,6 +55,8 @@ public sealed partial class GameView : UserControl, IGameWindow
         StartupLog.Mark("the library made (GameView)");
         Background = Brushes.Black;
         Focusable = true;
+        // Views pad their own controls by SafeAreaPadding so backgrounds reach behind cutouts
+        TopLevel.SetAutoSafeAreaPadding(this, false);
         m_hasLibrary = library;
         m_library = NewLibrary();
         m_library.IsVisible = library;
@@ -109,6 +111,7 @@ public sealed partial class GameView : UserControl, IGameWindow
         if (m_bar != null)
         {
             m_layers.Children[m_layers.Children.IndexOf(m_bar)] = TouchBar();
+            ApplySafeArea(m_safeArea);
             UpdateTouchBar();
         }
         m_library.OpenSettings(SettingsPages.Appearance);
@@ -124,10 +127,19 @@ public sealed partial class GameView : UserControl, IGameWindow
         top.AddHandler(KeyDownEvent, (_, k) => Key(k, true), RoutingStrategies.Tunnel, handledEventsToo: true);
         top.AddHandler(KeyUpEvent, (_, k) => Key(k, false), RoutingStrategies.Tunnel, handledEventsToo: true);
         top.BackRequested += OnBackRequested;
-        // Phones and tablets: no status bar while OpenShiina is open, the library too (a swipe
-        // from the edge shows it for a moment)
+        // Phones and tablets: draw edge to edge behind cutouts and keep the system bars hidden,
+        // in the library too (a swipe from the edge shows them for a moment); each view pads its
+        // own controls by SafeAreaPadding so there is no blank strip at a punch-hole camera
         if (PlayerPlatform.Touch && top.InsetsManager is { } insets)
+        {
+            top.Background = Brushes.Black;
+            insets.DisplayEdgeToEdgePreference = true;
             insets.IsSystemBarVisible = false;
+            insets.SystemBarColor = Colors.Transparent;
+            m_insets = insets;
+            insets.SafeAreaChanged += OnSafeAreaChanged;
+            ApplySafeArea(insets.SafeAreaPadding);
+        }
         // Phones: the app going to the background or coming back
         m_activeChanged = active =>
         {
@@ -149,6 +161,19 @@ public sealed partial class GameView : UserControl, IGameWindow
     }
 
     private Action<bool>? m_activeChanged;
+    private Avalonia.Controls.Platform.IInsetsManager? m_insets;
+    private Thickness m_safeArea;
+
+    private void OnSafeAreaChanged(object? sender, Avalonia.Controls.Platform.SafeAreaChangedArgs e) =>
+        ApplySafeArea(e.SafeAreaPadding);
+
+    private void ApplySafeArea(Thickness safe)
+    {
+        m_safeArea = safe;
+        m_frameRate.Margin = new Thickness(4 + safe.Left, 4 + safe.Top, 4, 4);
+        if (m_bar != null)
+            m_bar.Margin = new Thickness(0, 0, 8 + safe.Right, 0);
+    }
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
@@ -156,6 +181,11 @@ public sealed partial class GameView : UserControl, IGameWindow
         // A view of a window that closed (each game OpenShiina Tools plays has its own) is not kept
         PlayerPlatform.ActiveChanged -= m_activeChanged;
         m_activeChanged = null;
+        if (m_insets != null)
+        {
+            m_insets.SafeAreaChanged -= OnSafeAreaChanged;
+            m_insets = null;
+        }
     }
 
     // The last activation event (IsActive may not be up to date while they are raised), and
