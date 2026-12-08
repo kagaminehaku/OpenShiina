@@ -155,12 +155,20 @@ OS_API void os_mix(os_engine* engine, float* samples, int32_t frames);
  *   "lines" "1" / "0", at any time: the message lines shown are looked for, os_report "line" has
  *     the last one ("MAK00.TXT:28").
  *   "reload_translation", at any time: the translation's files changed (OpenShiina Tools saved
- *     them); the scenarios read from now on have the new text. */
+ *     them); the scenarios read from now on have the new text.
+ *   "file_cache": the bytes of the archives' decoded files kept in memory (default 64 MB).
+ *   "pause_in_background" "0" / "1", at any time: the game stands still while its window is
+ *     behind (WM_ACTIVATEAPP 0) even when its RIO.INI lets it go on.
+ *   "joypad": "1" the scripts read joystick 0 whatever RIO.INI says, "0" never, "ini" as it says.
+ *   "joystick", at any time: "x,y,buttons" (X and Y from 0 to 65535, 32767 in the middle; bit 0
+ *     button 1) as the player reads its game controller, anything else none.
+ *   "perf" "0" / "1", at any time: the routines and opcodes are timed (os_report "perf"). */
 OS_API int32_t os_set(os_engine* engine, const char* setting, const char* value);
 
 /* A text the engine has: "error" (the last error, with where in the scripts), "game" (the game's
  * name), "engine" (its engine version, "2.47"), "line" (the message line shown last: os_set
- * "lines"). Copied to buffer (size bytes at most, ended by a zero); returns the text's length in
+ * "lines"), "perf" (the routines and opcodes that took the most time since the last "perf", a
+ * line each: os_set "perf"). Copied to buffer (size bytes at most, ended by a zero); returns the text's length in
  * bytes, so a call with size 0 asks how much room it needs; -1 for a name it does not know. */
 OS_API int32_t os_report(os_engine* engine, const char* what, char* buffer, int32_t size);
 

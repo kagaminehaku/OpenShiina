@@ -148,6 +148,11 @@ public sealed class GameSession : IDisposable
                 native.m_engine = engine;
                 // The translation chosen for the game (GameData.TranslationFolder): null its own, "" none
                 engine.Set("translation", session.Data.TranslationFolder switch { null => "", "" => "none", var folder => folder });
+                // The settings (Settings > Storage, Game, Debug) as the engine takes them
+                var settings = session.Setup.Settings;
+                engine.Set("file_cache", FileCachePresets.Bytes(settings.FileCache).ToString(System.Globalization.CultureInfo.InvariantCulture));
+                engine.Set("pause_in_background", settings.PauseInBackground ? "1" : "0");
+                engine.Set("joypad", session.Setup.Joypad switch { null => "ini", true => "1", false => "0" });
                 if (playFrom is { } from)
                     engine.Set("play_from", string.Join('\n', from.Scenarios.Prepend($"{from.File}:{from.Line}")));
                 native.Thread = new NativeGameThread(engine, session.Input, session.Setup, session.Data.SchemeName);

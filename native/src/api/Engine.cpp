@@ -9,13 +9,16 @@
 #include <algorithm>
 #include <atomic>
 #include <cstdlib>
+#include <cstdio>
 #include <cstring>
 #include <filesystem>
 #include <format>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <vector>
 
 #include "archives/FormatManager.h"
@@ -193,6 +196,8 @@ public:
     int Buttons = 0;
     int MouseX = 0, MouseY = 0;
     bool InFront = true;
+    // The player's joystick (os_set "joystick"), none when it has none
+    std::optional<ScnJoystick> Pad;
 
     audio::ScnMixer& Mixer() { return m_mixer; }
 
@@ -313,6 +318,7 @@ public:
     int MouseButtons() override { return Buttons; }
     bool Active() override { return InFront; }
     std::pair<int, int> MousePosition() override { return {MouseX, MouseY}; }
+    std::optional<ScnJoystick> Joystick() override { return Pad; }
 
     void SetMousePosition(int x, int y) override
     {
@@ -398,9 +404,36 @@ struct os_engine
     std::string Error;
     // The scenario line shown last (os_set "lines"), UTF-8
     std::string Line;
+    // The time of each routine and opcode since os_report "perf" last took it (os_set "perf")
+    std::unordered_map<std::string, ScnVm::RoutineTime> RoutineTimes;
+    std::unordered_map<int, ScnVm::RoutineTime> OpTimes;
+    // The report made by a call that asked for its size, given to the next call
+    std::optional<std::string> PerfPending;
     bool Failed = false;
     bool Started = false;
 };
+
+namespace {
+
+/// os_report "perf": where the time went since the last report (the routines and opcodes that
+/// took the most, a line each), and the counts start again.
+std::string PerfReport(os_engine& engine)
+{
+    std::string text;
+    std::vector<std::pair<std::string, ScnVm::RoutineTime>> routines(engine.RoutineTimes.begin(), engine.RoutineTimes.end());
+    std::sort(routines.begin(), routines.end(), [](const auto& a, const auto& b) { return a.second.Milliseconds > b.second.Milliseconds; });
+    for (size_t k = 0; k < routines.size() && k < 12; k++)
+        text += std::format("  {}: {:.1f} ms ({} calls)\n", routines[k].first, routines[k].second.Milliseconds, routines[k].second.Calls);
+    std::vector<std::pair<int, ScnVm::RoutineTime>> ops(engine.OpTimes.begin(), engine.OpTimes.end());
+    std::sort(ops.begin(), ops.end(), [](const auto& a, const auto& b) { return a.second.Milliseconds > b.second.Milliseconds; });
+    for (size_t k = 0; k < ops.size() && k < 12; k++)
+        text += std::format("  op {:04X}: {:.1f} ms ({} runs)\n", ops[k].first, ops[k].second.Milliseconds, ops[k].second.Calls);
+    engine.RoutineTimes.clear();
+    engine.OpTimes.clear();
+    return text;
+}
+
+} // namespace
 
 extern "C" {
 
@@ -682,6 +715,42 @@ int32_t os_set(os_engine* engine, const char* setting, const char* value)
         engine->Vm->ReloadTranslation();
         return 1;
     }
+    if (name == "file_cache" && !engine->Started)
+    {
+        long long bytes = std::atoll(value);
+        if (bytes <= 0)
+            return 0;
+        engine->Vm->FileCacheBytes = bytes;
+        return 1;
+    }
+    if (name == "pause_in_background")
+    {
+        engine->Vm->SetPauseInBackground(on);
+        return 1;
+    }
+    if (name == "joypad" && !engine->Started)
+    {
+        if (std::strcmp(value, "ini") == 0)
+            engine->Vm->Joypad.reset();
+        else
+            engine->Vm->Joypad = on;
+        return 1;
+    }
+    if (name == "joystick")
+    {
+        int x = 0, y = 0, buttons = 0;
+        if (std::sscanf(value, "%d,%d,%d", &x, &y, &buttons) == 3)
+            engine->Host->Pad = ScnJoystick{x, y, buttons};
+        else
+            engine->Host->Pad.reset();
+        return 1;
+    }
+    if (name == "perf")
+    {
+        engine->Vm->RoutineTimes = on ? &engine->RoutineTimes : nullptr;
+        engine->Vm->OpTimes = on ? &engine->OpTimes : nullptr;
+        return 1;
+    }
     return 0;
 }
 
@@ -698,6 +767,15 @@ int32_t os_report(os_engine* engine, const char* what, char* buffer, int32_t siz
         text = engine->Setup.Version;
     else if (name == "line")
         text = engine->Line;
+    else if (name == "perf")
+    {
+        // (made once: a call that asks for the size keeps it for the call that takes it)
+        if (!engine->PerfPending)
+            engine->PerfPending = PerfReport(*engine);
+        text = *engine->PerfPending;
+        if (buffer && size > 0)
+            engine->PerfPending.reset();
+    }
     else
         return -1;
     CopyText(text, buffer, size);

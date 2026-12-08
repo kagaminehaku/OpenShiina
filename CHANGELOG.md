@@ -6,6 +6,14 @@ What changed in each release of OpenShiina, the newest first. The downloads are 
 
 ## Unreleased
 
+- **Translated lines no longer cut off or broken a word a line**: games that lay a message out by
+  counting its characters (centring it by that width, as The Pillagers of Raillore does) placed a
+  translated one, counted wider, left of the window: its first letters were cut off, every word
+  went to a line of its own, or the line did not show at all (Oreimo Plus too). A translated
+  message is now kept inside the window.
+- **Settings the C++ engine takes**: the file cache, pausing in the background, the game
+  controller and perf.log (each second's frame rate and the routines and opcodes that took the
+  most time) work again on the C++ engine.
 - **One engine: C++**: the players and OpenShiina Tools run every game on the C++ engine; the
   C# engine, its Engine setting and its fallback are gone (kept on the branch
   `legacy-csharp-engine`), and with it its GPU mode (Settings > Drawing), the x86 translation

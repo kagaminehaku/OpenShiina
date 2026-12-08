@@ -23,7 +23,7 @@ public sealed class NativeGameThread : IGameRunner, IGameControl
     private readonly InputState m_input;
     private readonly string m_saveFolder;
     private readonly string m_name;
-    private readonly bool m_showFrameRate;
+    private readonly bool m_showFrameRate, m_perfLog;
     private readonly Thread m_thread;
     private readonly SemaphoreSlim m_frameTick = new(0, 1);
     private readonly bool m_gamePace;
@@ -35,6 +35,9 @@ public sealed class NativeGameThread : IGameRunner, IGameControl
     private int m_frames;
     private readonly Stopwatch m_clock = Stopwatch.StartNew();
     private (int X, int Y) m_mouseSent = (int.MinValue, int.MinValue);
+    // The joystick as the engine was told it last (Settings > Game controller: InputState.Joystick)
+    private ScnJoystick? m_padSent;
+    private bool m_padTold;
     // The message lines shown (WatchLines): who is told, and the last one told
     private Action<string>? m_lines;
     private string? m_lineTold;
@@ -54,7 +57,7 @@ public sealed class NativeGameThread : IGameRunner, IGameControl
         m_input = input;
         m_saveFolder = setup.SaveFolder;
         m_name = name;
-        m_showFrameRate = setup.Settings.PerfForGame().Title;
+        (m_showFrameRate, m_perfLog) = setup.Settings.PerfForGame();
         Width = setup.Width;
         Height = setup.Height;
         m_gamePace = setup.Settings.FramePacing == FramePacing.Game;
@@ -176,6 +179,8 @@ public sealed class NativeGameThread : IGameRunner, IGameControl
     private void Run()
     {
         bool fineClock = m_gamePace && OperatingSystem.IsWindows() && timeBeginPeriod(1) == 0;
+        if (m_perfLog)
+            m_engine.Set("perf", "1");
         long next = Stopwatch.GetTimestamp(), interval = Stopwatch.Frequency / 60;
         var rateClock = Stopwatch.StartNew();
         int rateFrames = 0;
@@ -207,6 +212,13 @@ public sealed class NativeGameThread : IGameRunner, IGameControl
                     m_mouseSent = mouse;
                     m_engine.Message(MouseMove, m_input.Buttons, ScnMessage.Point(mouse.X, mouse.Y));
                 }
+                var pad = m_input.Joystick;
+                if (!m_padTold || pad != m_padSent)
+                {
+                    m_padTold = true;
+                    m_padSent = pad;
+                    m_engine.Set("joystick", pad is { } p ? $"{p.X},{p.Y},{p.Buttons}" : "none");
+                }
                 var result = m_engine.Frame((uint)m_clock.ElapsedMilliseconds);
                 m_frames++;
                 if (result == NativeFrame.Ended)
@@ -223,7 +235,7 @@ public sealed class NativeGameThread : IGameRunner, IGameControl
                 }
                 if (result == NativeFrame.Error)
                     throw new NativeEngineException(m_engine.Report("error") ?? "The engine stopped.");
-                if (m_showFrameRate)
+                if (m_showFrameRate || m_perfLog)
                 {
                     double ms = (Stopwatch.GetTimestamp() - started) * 1000.0 / Stopwatch.Frequency;
                     if (ms > worst)
@@ -233,10 +245,13 @@ public sealed class NativeGameThread : IGameRunner, IGameControl
                     {
                         double fps = rateFrames * 1000.0 / rateClock.ElapsedMilliseconds;
                         string title = $"{m_name} - {fps:F0} fps, slowest {worst:F1} ms";
+                        if (m_perfLog)
+                            WritePerf(title);
                         rateClock.Restart();
                         rateFrames = 0;
                         worst = 0;
-                        m_window!.Post(_ => TitleChanged?.Invoke(title), null);
+                        if (m_showFrameRate)
+                            m_window!.Post(_ => TitleChanged?.Invoke(title), null);
                     }
                 }
                 if (m_gamePace)
@@ -263,6 +278,19 @@ public sealed class NativeGameThread : IGameRunner, IGameControl
         {
             if (fineClock)
                 timeEndPeriod(1);
+        }
+    }
+
+    /// <summary>perf.log in the save folder (Settings > Debug): each second's frame rate and where the engine's time went.</summary>
+    private void WritePerf(string rate)
+    {
+        try
+        {
+            File.AppendAllText(Path.Combine(m_saveFolder, "perf.log"), $"{DateTime.Now:HH:mm:ss} {rate}{Environment.NewLine}{m_engine.Report("perf")}");
+        }
+        catch (IOException)
+        {
+            // Only for finding problems
         }
     }
 
