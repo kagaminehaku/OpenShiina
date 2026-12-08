@@ -148,13 +148,20 @@ OS_API void os_mix(os_engine* engine, float* samples, int32_t frames);
  *   "background_load" "0" / "1": the background loader on its own thread (default 1, the players').
  *   "read_ahead" "0" / "1": the files a scenario names read ahead (default 1).
  *   "translation": "" the game folder's own translation folder (default), "none" the game as it
- *     shipped, or a folder to read the translation's files from (a shared one the player downloaded). */
+ *     shipped, or a folder to read the translation's files from (a shared one the player downloaded).
+ *   "play_from": "FILE.TXT:line" (line from 1), then the game's scenarios, a line each: the game
+ *     plays from that line once the scripts read the first of them (a new game); its saves stay in
+ *     memory from then on (OpenShiina Tools' Play from here).
+ *   "lines" "1" / "0", at any time: the message lines shown are looked for, os_report "line" has
+ *     the last one ("MAK00.TXT:28").
+ *   "reload_translation", at any time: the translation's files changed (OpenShiina Tools saved
+ *     them); the scenarios read from now on have the new text. */
 OS_API int32_t os_set(os_engine* engine, const char* setting, const char* value);
 
 /* A text the engine has: "error" (the last error, with where in the scripts), "game" (the game's
- * name), "engine" (its engine version, "2.47"). Copied to buffer (size bytes at most, ended by a
- * zero); returns the text's length in bytes, so a call with size 0 asks how much room it needs;
- * -1 for a name it does not know. */
+ * name), "engine" (its engine version, "2.47"), "line" (the message line shown last: os_set
+ * "lines"). Copied to buffer (size bytes at most, ended by a zero); returns the text's length in
+ * bytes, so a call with size 0 asks how much room it needs; -1 for a name it does not know. */
 OS_API int32_t os_report(os_engine* engine, const char* what, char* buffer, int32_t size);
 
 #ifdef __cplusplus

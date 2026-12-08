@@ -5,37 +5,35 @@ param(
     [int]$Frames = 30000,
     [string[]]$Only = @(),
     [string]$Again = '',
-    [ValidateSet('cs', 'cpp')][string]$Engine = 'cs',
     [string]$Translation = 'none'
 )
 # -Only: those scenarios alone; -Again <summary.tsv of an earlier sweep>: its scenarios that did
 # not end "done" alone (a fix for the ones stuck or stopped, without running the others again)
-# Sweeps a game: every scenario with message lines run through by ScnBoot (SCNBOOT_PLAYFROM at its
+# Sweeps a game: every scenario with message lines run through by scnboot (the C++ core's test
+# runner, native/tools/scnboot, built with MinGW into native\build-mingw; SCNBOOT_PLAYFROM at its
 # first line, SCNBOOT_SWEEP: skip held, choices made), a process each, $Parallel at a time. Writes
 # $Out\logs\<scenario>.txt and $Out\summary.tsv, and prints how the scenarios ended, the lines
 # shown of all, the heap's peak, the scenarios that stopped or left lines, and the slowest frames.
 #
-#   .\tests\sweep.ps1 -Folder "D:\Games\Maki Fes!" [-Out sweep-makifes] [-Parallel 4] [-Engine cpp]
+#   .\tests\sweep.ps1 -Folder "D:\Games\Maki Fes!" [-Out sweep-makifes] [-Parallel 4]
 #
-# -Engine cpp: the C++ core's scnboot (native/tools/scnboot, built with MinGW into native\build-mingw)
-# in place of the C# ScnBoot, with the same switches and output.
 # -Translation: the scenarios as they shipped by default ('none': a translation\ in the game folder
 # left aside, so that every sweep of a game plays the same text); 'game' plays the game folder's
 # own translation, a folder another one (a shared translation downloaded).
 #
-# Build ScnBoot first (Release). A scenario ends "done" when a line of another one shows or every
+# Build scnboot first. A scenario ends "done" when a line of another one shows or every
 # line of it has, "stuck" when no new line shows for 9000 frames (a movie playing is not counted),
 # "stopped" when the scripts stop (an error: its log says which). Lines left are the branches of
 # choices not taken, or lines shown with the one before (two lines of a message). A scenario stuck
 # is run again with the grid's lower right left out, then with clicks only in the middle of the
 # screen (SCNBOOT_SWEEP_CLICKS=safe, center): a place of the grid the sweep clicks can be a button
 # that opens a screen of the game's own.
-# Every x86 routine a game runs must have a C# version: when a scenario runs one without
-# ("[no C#]" in its log), the sweep ends with an error listing them, and exit code 3.
+# Every x86 routine a game runs must have a C++ version: when a scenario runs one without (it
+# stops, "needs the x86 interpreter" in its log), the sweep ends with an error listing them, and
+# exit code 3.
 
-$scnboot = if ($Engine -eq 'cpp') { Join-Path $PSScriptRoot '..\native\build-mingw\scnboot.exe' }
-           else { Join-Path $PSScriptRoot 'OpenShiina.ScnBoot\bin\Release\net10.0\scnboot.exe' }
-if (-not (Test-Path -LiteralPath $scnboot)) { throw "Build it first (ScnBoot: Release; scnboot: native, MinGW): $scnboot" }
+$scnboot = Join-Path $PSScriptRoot '..\native\build-mingw\scnboot.exe'
+if (-not (Test-Path -LiteralPath $scnboot)) { throw "Build it first (native, MinGW): $scnboot" }
 if (-not $Out) { $Out = 'sweep-' + (Split-Path -Leaf $Folder) }
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
 New-Item -ItemType Directory -Force (Join-Path $Out 'logs') | Out-Null
@@ -122,18 +120,18 @@ $rows | Where-Object { $_.Result -notlike 'done*' -or ((All $_) -gt 0 -and (Show
 $rows | Sort-Object { [int](($_.Slowest -split ' ')[0]) } -Descending | Select-Object -First 3 |
     ForEach-Object { "    {0}  ({1})" -f $_.Slowest, $_.Scenario }
 
-# Routines without a C# version that ran: an error
+# Routines without a C++ version that ran: an error
 $noNative = [ordered]@{}
 foreach ($name in $list) {
     foreach ($line in Get-Content (Join-Path $Out "logs\$name.txt") -Encoding UTF8 -ErrorAction SilentlyContinue) {
-        if ($line -match '^\[no C#\] routine ([0-9A-F]{8}) ([0-9A-F]{40}) \(([^)]*)\)') {
-            $key = "$($Matches[3]) $($Matches[2])"
+        if ($line -match 'Embedded x86 routine at module offset ([0-9A-F]+) \(signature ([0-9A-F]+)\) needs the x86 interpreter') {
+            $key = "$($Matches[1]) $($Matches[2])"
             if (-not $noNative.Contains($key)) { $noNative[$key] = $name }
         }
     }
 }
 if ($noNative.Count -gt 0) {
-    "ERROR: $($noNative.Count) x86 routine(s) without a C# version ran (docs/adding-a-game.md, ""Routines without C#""):"
+    "ERROR: $($noNative.Count) x86 routine(s) without a C++ version ran (docs/adding-a-game.md, ""Routines without C++""):"
     foreach ($key in $noNative.Keys) { "    $key  (first in $($noNative[$key]))" }
     exit 3
 }

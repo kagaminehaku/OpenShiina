@@ -477,7 +477,7 @@ public sealed partial class GameView : UserControl, IGameWindow
             GameSession session;
             try
             {
-                session = await Task.Run(() => new GameSession(data, this, needsInterpreter: PlayFrom != null || LineShown != null || ShowsLineIds));
+                session = await Task.Run(() => new GameSession(data, this, PlayFrom));
             }
             catch
             {
@@ -546,8 +546,8 @@ public sealed partial class GameView : UserControl, IGameWindow
 
     private DispatcherTimer? m_joystickTimer;
 
-    /// <summary>The game's translation was saved anew (OpenShiina Tools): the scenarios read from now on have it (ScnVm.ReloadTranslation).</summary>
-    public void ReloadTranslation() => m_session?.Schedule((0, game => game.Interpreter?.ReloadTranslation()));
+    /// <summary>The game's translation was saved anew (OpenShiina Tools): the scenarios read from now on have it.</summary>
+    public void ReloadTranslation() => m_session?.Schedule((0, game => game.ReloadTranslation()));
 
     /// <summary>The game's pace: the interpreter's new picture into the view.</summary>
     private void TakeNewFrame()
@@ -594,7 +594,7 @@ public sealed partial class GameView : UserControl, IGameWindow
         IsHitTestVisible = false, IsVisible = false,
     };
 
-    /// <summary>A message line of a scenario was shown ("MAK00.TXT:28", ScnVm.LineShown); OpenShiina Tools goes to it in the translation.</summary>
+    /// <summary>A message line of a scenario was shown ("MAK00.TXT:28"); OpenShiina Tools goes to it in the translation.</summary>
     public event Action<string>? LineShown;
 
     /// <summary>The scenario line shown is written over the game's corner (OpenShiina Tools).</summary>
@@ -602,7 +602,7 @@ public sealed partial class GameView : UserControl, IGameWindow
 
     /// <summary>
     /// "Play from here" (OpenShiina Tools): a new game starts at this line of a scenario, one of
-    /// the game's scenarios (ScnVm.PlayFrom); the game's saves stay in memory.
+    /// the game's scenarios; the game's saves stay in memory.
     /// </summary>
     public (string File, int Line, IReadOnlyCollection<string> Scenarios)? PlayFrom { get; init; }
 
@@ -611,23 +611,19 @@ public sealed partial class GameView : UserControl, IGameWindow
     {
         if (PlayFrom is { } from)
         {
-            session.Schedule((0, game => game.Interpreter?.PlayFrom(from.File, from.Line, from.Scenarios)));
+            // (the engine was told when the session started)
             m_lineId.Text = string.Format(Strings.PlayFromHint, $"{from.File}:{from.Line}");
             m_lineId.IsVisible = true;
         }
         if (LineShown == null && !ShowsLineIds)
             return;
-        session.Schedule((0, game =>
+        session.WatchLines(id => Dispatcher.UIThread.Post(() =>
         {
-            if (game.Interpreter is { } vm)
-                vm.LineShown += id => Dispatcher.UIThread.Post(() =>
-                {
-                    if (m_session != session)
-                        return;
-                    m_lineId.Text = id;
-                    m_lineId.IsVisible = ShowsLineIds;
-                    LineShown?.Invoke(id);
-                });
+            if (m_session != session)
+                return;
+            m_lineId.Text = id;
+            m_lineId.IsVisible = ShowsLineIds;
+            LineShown?.Invoke(id);
         }));
     }
 
@@ -667,7 +663,7 @@ public sealed partial class GameView : UserControl, IGameWindow
         OnFrame();
         if (error != null)
         {
-            string message = error is ScnException ? error.Message : $"{error.GetType().Name}: {error.Message}";
+            string message = error is OpenShiina.Native.NativeEngineException ? error.Message : $"{error.GetType().Name}: {error.Message}";
             await MessageDialog.ShowAsync(TopLevel.GetTopLevel(this), log != null ? $"{message}\n\nDetails: {log}" : message, "OpenShiina", 0);
         }
         ReturnToLibrary();

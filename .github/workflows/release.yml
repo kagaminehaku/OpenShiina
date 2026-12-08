@@ -190,16 +190,6 @@ jobs:
             -DCMAKE_OSX_ARCHITECTURES=x86_64 \
             -DCMAKE_OSX_DEPLOYMENT_TARGET=13.3
           cmake --build native/build-macos-x64 --target openshiina_engine
-      - name: MoltenVK
-        run: |
-          mkdir -p "$RUNNER_TEMP/moltenvk" native/moltenvk/arm64 native/moltenvk/x64
-          curl -fsSL -o "$RUNNER_TEMP/MoltenVK-macos.tar" \
-            https://github.com/KhronosGroup/MoltenVK/releases/latest/download/MoltenVK-macos.tar
-          tar -xf "$RUNNER_TEMP/MoltenVK-macos.tar" -C "$RUNNER_TEMP/moltenvk"
-          dylib="$(find "$RUNNER_TEMP/moltenvk" -name 'libMoltenVK.dylib' -print -quit)"
-          test -n "$dylib"
-          lipo -thin arm64 "$dylib" -output native/moltenvk/arm64/libMoltenVK.dylib || cp "$dylib" native/moltenvk/arm64/libMoltenVK.dylib
-          lipo -thin x86_64 "$dylib" -output native/moltenvk/x64/libMoltenVK.dylib || cp "$dylib" native/moltenvk/x64/libMoltenVK.dylib
       - name: Publish and bundle .app
         run: |
           if [ ! -f src/OpenShiina.Desktop/Resources/icon.icns ] || [ ! -f src/OpenShiina.Tools/Resources/icon.icns ]; then

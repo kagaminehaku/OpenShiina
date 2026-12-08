@@ -6,6 +6,12 @@ What changed in each release of OpenShiina, the newest first. The downloads are 
 
 ## Unreleased
 
+- **One engine: C++**: the players and OpenShiina Tools run every game on the C++ engine; the
+  C# engine, its Engine setting and its fallback are gone (kept on the branch
+  `legacy-csharp-engine`), and with it its GPU mode (Settings > Drawing), the x86 translation
+  and draw-trace.log. OpenShiina Tools' "Play from here" and the line shown now run on the C++
+  engine. ScnBoot and the tools that ran the C# engine are gone too; tests/sweep.ps1 and
+  newgame.ps1 run the C++ core's scnboot.
 - **Faster scaling of unchanged pictures**: the C++ engine gives again the last result of
   scale32 (MMX and SSE2 builds) when a game scales the same unchanged picture with the same
   arguments (Sis△Camp scales its 1920 x 1080 background every frame: about half the time; Can

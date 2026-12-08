@@ -1,16 +1,12 @@
 // The players' settings: settings.json in the player folder (PlayerFolders.Root), shared by both
-// players, each counting from the next game started: where the interpreter's pixel work runs
-// (the GPU through Vulkan by default, OpenShiina.Gpu, or the CPU), how often it runs a frame (the game's pace
-// or the screen's), how the picture is scaled to the window (PictureScaling), the game controller,
-// the frame rate, and
-// for bug reports perf.log, the x86 translation and draw-trace.log. The environment variables
-// of earlier versions (OPENSHIINA_GPU, _JOYPAD, _PERF, _X86JIT, _TRACE) still win over them,
-// for tests.
+// players, each counting from the next game started: how often the engine runs a frame (the
+// game's pace or the screen's), how the picture is scaled to the window (PictureScaling), the
+// game controller, the frame rate, and for bug reports perf.log. The environment variables of
+// earlier versions (OPENSHIINA_JOYPAD, _PERF) still win over them, for tests.
 
 using System.IO;
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using OpenShiina.Scripting;
 using OpenShiina.Localization;
 
 namespace OpenShiina.Game;
@@ -34,34 +30,13 @@ public enum AppTheme
     System,
 }
 
-public enum Renderer
-{
-    /// <summary>Everything on the CPU (C# with SIMD on all cores).</summary>
-    Cpu,
-    /// <summary>
-    /// The heavy pixel routines on the GPU through Vulkan, each where its first large calls ran
-    /// faster (the CPU or the GPU); everything on the CPU where there is no Vulkan. The default:
-    /// it falls back on its own, so a new install need not know the device.
-    /// </summary>
-    Gpu,
-}
-
-/// <summary>How often the interpreter runs a frame.</summary>
+/// <summary>How often the engine runs a frame.</summary>
 public enum FramePacing
 {
     /// <summary>The game's own pace, as the engine keeps it: up to 60 frames a second, longer when the scripts sleep (002A); the window draws only new pictures.</summary>
     Game,
     /// <summary>A frame for every refresh of the screen (smoother on a fast screen; a 240 Hz one runs the scripts four times as often).</summary>
     Display,
-}
-
-/// <summary>Which engine runs the games (docs/hybrid.md, step 4).</summary>
-public enum GameEngine
-{
-    /// <summary>The C++ engine (native/src, the Switch player's) where the player has its library, else the C# one.</summary>
-    Native,
-    /// <summary>The C# engine (OpenShiina.Core's interpreter), as before.</summary>
-    CSharp,
 }
 
 /// <summary>When the shared translations downloaded are brought up to date (SharedTranslations).</summary>
@@ -87,18 +62,8 @@ public sealed class PlayerSettings
     /// <summary>A release the player was told not to mention again ("0.8.9").</summary>
     public string SkippedRelease { get; set; } = "";
 
-    [JsonConverter(typeof(JsonStringEnumConverter<Renderer>))]
-    public Renderer Renderer { get; set; } = Renderer.Gpu;
-
     [JsonConverter(typeof(JsonStringEnumConverter<FramePacing>))]
     public FramePacing FramePacing { get; set; } = FramePacing.Game;
-
-    /// <summary>
-    /// The engine the player runs games on: the C++ one by default where its library is there; the
-    /// environment variable OPENSHIINA_ENGINE (cpp / cs) overrides it (tests).
-    /// </summary>
-    [JsonConverter(typeof(JsonStringEnumConverter<GameEngine>))]
-    public GameEngine Engine { get; set; } = GameEngine.Native;
 
     /// <summary>How the game's picture is scaled to the window (PictureScaling): FSR 1 sharpened by default, as on the Switch.</summary>
     [JsonConverter(typeof(JsonStringEnumConverter<Scaling>))]
@@ -133,14 +98,8 @@ public sealed class PlayerSettings
     /// <summary>Frames a second and the slowest frame: in the window's title, on phones over the game.</summary>
     public bool ShowFrameRate { get; set; } = true;
 
-    /// <summary>perf.log in the save folder: every second where the time went (halves the interpreter's speed).</summary>
+    /// <summary>perf.log in the save folder: every second where the time went.</summary>
     public bool PerfLog { get; set; }
-
-    /// <summary>Embedded x86 code without a C# version is translated to .NET (off: interpreted, slow; for bug reports).</summary>
-    public bool TranslateX86 { get; set; } = true;
-
-    /// <summary>draw-trace.log in the save folder: what every frame drew (for bug reports on flicker).</summary>
-    public bool DrawTrace { get; set; }
 
     /// <summary>
     /// Android: the saves and settings go into Android's backup (Google's cloud, a new phone), so
@@ -174,44 +133,6 @@ public sealed class PlayerSettings
     }
 
     /// <summary>
-    /// Makes the GPU accelerator (set by each player that carries OpenShiina.Gpu); null when the
-    /// player has none.
-    /// </summary>
-    public static Func<(IScnAccelerator? Accelerator, string? Error)>? AcceleratorFactory { get; set; }
-
-    private static (IScnAccelerator? Accelerator, string? Error)? s_accelerator;
-    private static readonly Lock s_lock = new();
-
-    /// <summary>
-    /// The GPU, made the first time it is asked for and kept for the rest of the run (games are
-    /// played one at a time); null with the reason when there is none.
-    /// </summary>
-    public static IScnAccelerator? Gpu(out string? error)
-    {
-        lock (s_lock)
-        {
-            s_accelerator ??= AcceleratorFactory?.Invoke() ?? (null, "This player has no GPU mode.");
-            error = s_accelerator.Value.Error;
-            return s_accelerator.Value.Accelerator;
-        }
-    }
-
-    /// <summary>
-    /// The accelerator a game starts with: the GPU when the settings ask for it (OPENSHIINA_GPU=1
-    /// or 0 overrides them) and there is one; null for the CPU.
-    /// </summary>
-    public IScnAccelerator? AcceleratorForGame()
-    {
-        bool gpu = Environment.GetEnvironmentVariable("OPENSHIINA_GPU") switch
-        {
-            "1" => true,
-            "0" => false,
-            _ => Renderer == Renderer.Gpu,
-        };
-        return gpu ? Gpu(out _) : null;
-    }
-
-    /// <summary>
     /// ScnVm.Joypad for a game: the setting, or OPENSHIINA_JOYPAD (0 off, 1 on, ini: RIO.INI's
     /// Joypad= as the engine reads it, null here).
     /// </summary>
@@ -232,12 +153,6 @@ public sealed class PlayerSettings
         _ => (ShowFrameRate, PerfLog),
     };
 
-    /// <summary>Embedded x86 code translated (ScnVm.JitX86); OPENSHIINA_X86JIT=0 turns it off.</summary>
-    public bool X86JitForGame() => Environment.GetEnvironmentVariable("OPENSHIINA_X86JIT") != "0" && TranslateX86;
-
-    /// <summary>draw-trace.log; OPENSHIINA_TRACE=draw turns it on.</summary>
-    public bool DrawTraceForGame() => Environment.GetEnvironmentVariable("OPENSHIINA_TRACE") == "draw" || DrawTrace;
-
     /// <summary>The on / off settings as the settings page shows them, in the screens' language: on its page (SettingsPages), in their groups.</summary>
     public static IReadOnlyList<SettingSwitch> Switches =>
     [
@@ -257,10 +172,6 @@ public sealed class PlayerSettings
             : Array.Empty<SettingSwitch>()),
         new(SettingsPages.Debug, Strings.GroupLogs, Strings.WritePerfLog, Strings.WritePerfLogHelp,
             s => s.PerfLog, (s, on) => s.PerfLog = on),
-        new(SettingsPages.Debug, Strings.GroupLogs, Strings.WriteDrawTrace, Strings.WriteDrawTraceHelp,
-            s => s.DrawTrace, (s, on) => s.DrawTrace = on),
-        new(SettingsPages.Debug, Strings.GroupInterpreter, Strings.TranslateX86, Strings.TranslateX86Help,
-            s => s.TranslateX86, (s, on) => s.TranslateX86 = on),
     ];
 }
 

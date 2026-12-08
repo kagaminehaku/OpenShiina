@@ -116,7 +116,8 @@ dotnet build src/OpenShiina.Tools -c Release
 - `src/OpenShiina.Desktop` — desktop entry point (`bin/Release/OpenShiina.Desktop/OpenShiina`).
 - `src/OpenShiina.Tools` — OpenShiina Tools (`bin/Release/OpenShiina.Tools/OpenShiinaTools`).
 - `src/OpenShiina.Android` — Android player (`dotnet workload install android`, then `dotnet build src/OpenShiina.Android -c Release`).
-- `src/OpenShiina.Native` / `src/OpenShiina.Gpu` / `src/OpenShiina.Core` — C++ interop, Vulkan/MoltenVK compute shaders, and core types.
+- `src/OpenShiina.Native` / `src/OpenShiina.Core` — C++ interop, and the players' own parts (library, archives, settings, translations).
+- The C# engine the players ran before the C++ core is kept on the branch [`legacy-csharp-engine`](../../tree/legacy-csharp-engine).
 
 Pushing a `v*` tag triggers [`.github/workflows/release.yml`](.github/workflows/release.yml) to build and publish packages for Windows, macOS, Linux (`.tar.gz` & `.deb`), Android, and Switch.
 
@@ -138,11 +139,10 @@ Pushing a `v*` tag triggers [`.github/workflows/release.yml`](.github/workflows/
 <details>
 <summary>Developer tools & test harnesses</summary>
 
-- `tools/ScnTools` — SCN bytecode disassembler and `opcheck` / `routines` analyzers.
+- `tools/ScnTools` — archive checks (`arccheck`, `datefind`, `files` / `extract`), opcode tables (`opscan`) and shared translations (`fingerprint`).
 - `tools/LogoGen` — regenerates SVGs, PNGs, `.ico`, `.icns`, and Android icons (`dotnet run --project tools/LogoGen`).
 - `tools/SchemeImport` — imports ShiinaRio schemes from GARbro `Formats.dat` into `Formats.Json`.
-- `tools/GdiEllipseCheck` — compares software ellipses against Windows GDI.
-- `tests/OpenShiina.ScnBoot` / `tests/OpenShiina.NativeBoot` / `tests/sweep.ps1` — headless scenario runners and full-game sweeps.
+- `native/tools` — the C++ core's checks: `scnboot` (headless scenario runner), `routinecheck`, `ellipsecheck`, `arcdump`; `tests/sweep.ps1` / `tests/newgame.ps1` run full-game sweeps with `scnboot`.
 
 </details>
 

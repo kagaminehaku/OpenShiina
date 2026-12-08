@@ -90,10 +90,6 @@ The home screen's Settings button opens their page. They are saved in `settings.
     stay even at any size), whole numbers only (black around), smooth, nearest; or, on the GPU
     that draws the window, the upscalers FSR 1 (its sharpening from none to 10) and Anime4K, the
     heaviest.
-  - Drawing on the GPU (the default) or on the CPU. The GPU mode runs heavy picture work as
-    Vulkan compute shaders (`src/OpenShiina.Gpu`): the scaling, enlarging and rotating of zoomed
-    scenes and subpixel moves, each on whichever of the CPU and the GPU was faster on its first
-    large calls, with the same pictures. Without a Vulkan driver the games run on the CPU.
   - The frame rate: the game's own pace (up to 60 frames a second, the window drawing only new
     pictures, as the original keeps it), or every refresh of the screen (smoother on a fast
     screen, but the scripts run as often: four times as much processor on a 240 Hz one).
@@ -104,8 +100,7 @@ The home screen's Settings button opens their page. They are saved in `settings.
   default on phones), or when you choose. And whether the player looks on GitHub for new
   versions and translations at all (on by default; off, it never goes online).
 - **Storage**: the file cache, and on Android the backup of the saves (below).
-- **Debug**, for bug reports: writing `perf.log` and `draw-trace.log` (both into the game's save
-  folder), and translating the games' x86 code (off: the interpreter only).
+- **Debug**, for bug reports: writing `perf.log` (into the game's save folder).
 
 ## Saves
 
@@ -126,9 +121,8 @@ games from the device's storage.
 
 ## Environment variables
 
-The settings' variables win over the settings, for tests: `OPENSHIINA_GPU=1` / `=0`,
-`OPENSHIINA_JOYPAD=0` / `=ini`, `OPENSHIINA_PERF=0` (no frame rate) / `=log` (also `perf.log`),
-`OPENSHIINA_X86JIT=0`, `OPENSHIINA_TRACE=draw`.
+The settings' variables win over the settings, for tests: `OPENSHIINA_JOYPAD=0` / `=ini`,
+`OPENSHIINA_PERF=0` (no frame rate) / `=log` (also `perf.log`).
 
 Only as variables:
 

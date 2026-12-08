@@ -1,11 +1,11 @@
-﻿// A game on the C++ engine (OpenShiina.Native over native/include/openshiina.h), run as GameThread
-// runs the C# interpreter (Core/Game/GameThread.cs has the reasons): the engine on a thread of its
-// own at the game's pace (up to 60 frames a second) or the screen's; window events and messages
-// queued for that thread, steps scheduled before frames to come; the part of the picture that
-// changed copied as BGRA into a buffer the window takes. The engine keeps the keys and buttons
-// held from the window messages; the mouse's place is sent as WM_MOUSEMOVE before a frame when it
-// moved (the C# interpreter reads it from InputState instead). The engine's sound is pulled by the
-// player's output from its mixer (os_mix); movies, text and the game's files are the engine's own.
+﻿// A game on the C++ engine (OpenShiina.Native over native/include/openshiina.h): the engine on a
+// thread of its own at the game's pace (up to 60 frames a second) or the screen's, so slow frames
+// never hold up the window (its input, moving, resizing); window events and messages queued for
+// that thread, steps scheduled before frames to come; the part of the picture that changed copied
+// as BGRA into a buffer the window takes. The engine keeps the keys and buttons held from the
+// window messages; the mouse's place is sent as WM_MOUSEMOVE before a frame when it moved. The
+// engine's sound is pulled by the player's output from its mixer (os_mix); movies, text and the
+// game's files are the engine's own.
 
 using System.Collections.Concurrent;
 using System.Diagnostics;
@@ -35,8 +35,11 @@ public sealed class NativeGameThread : IGameRunner, IGameControl
     private int m_frames;
     private readonly Stopwatch m_clock = Stopwatch.StartNew();
     private (int X, int Y) m_mouseSent = (int.MinValue, int.MinValue);
+    // The message lines shown (WatchLines): who is told, and the last one told
+    private Action<string>? m_lines;
+    private string? m_lineTold;
 
-    // As GameThread's: the latest picture (BGRA) and the buffer it is drawn into
+    // The latest picture (BGRA) and the buffer it is drawn into
     private readonly object m_frameLock = new();
     private byte[] m_front, m_back;
     private bool m_frameNew;
@@ -67,7 +70,14 @@ public sealed class NativeGameThread : IGameRunner, IGameControl
     public event Action<bool>? CloseAnswered;
     public bool Running => !m_finished && !m_stop && !m_closed;
 
-    public ScnVm? Interpreter => null;
+    /// <summary>The translation's files changed (OpenShiina Tools saved them): the scenarios read from now on have the new text.</summary>
+    public void ReloadTranslation() => m_engine.Set("reload_translation", "1");
+
+    public void WatchLines(Action<string> shown) => m_events.Enqueue(() =>
+    {
+        m_lines += shown;
+        m_engine.Set("lines", "1");
+    });
 
     /// <summary>The engine's thread has ended (after <see cref="Dispose"/>): the engine may go.</summary>
     public bool Ended => !m_thread.IsAlive;
@@ -206,6 +216,11 @@ public sealed class NativeGameThread : IGameRunner, IGameControl
                     return;
                 }
                 CopyFrame();
+                if (m_lines != null && m_engine.Report("line") is { Length: > 0 } line && line != m_lineTold)
+                {
+                    m_lineTold = line;
+                    m_lines(line);
+                }
                 if (result == NativeFrame.Error)
                     throw new NativeEngineException(m_engine.Report("error") ?? "The engine stopped.");
                 if (m_showFrameRate)

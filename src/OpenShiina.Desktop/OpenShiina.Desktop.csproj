@@ -39,6 +39,5 @@
   </ItemGroup>
 
   <Import Project="..\OpenShiina.Native\NativeEngine.targets" />
-  <Import Project="..\OpenShiina.Gpu\MoltenVk.targets" />
 
 </Project>

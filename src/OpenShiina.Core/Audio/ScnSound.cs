@@ -6,7 +6,7 @@ using OpenShiina.Scripting;
 
 namespace OpenShiina.Audio;
 
-public sealed class ScnSound(ScnMixer mixer) : IScnSound, IDisposable
+public sealed class ScnSound(ScnMixer mixer) : IDisposable
 {
     private sealed class Buffer(byte[] file)
     {

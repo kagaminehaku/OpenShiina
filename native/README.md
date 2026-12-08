@@ -3,10 +3,9 @@
 The player's core in C++. It is the Nintendo Switch player (homebrew, libnx) and, since 0.9.0, the
 engine the Windows, Linux and Android players run games on by default: the library
 `openshiina_engine` behind a C API (`include/openshiina.h`), with the interface left in C#
-([docs/hybrid.md](../docs/hybrid.md)). The C# engine in `src` is kept beside it (Settings > Engine,
-the fallback when the library is missing or refuses a game, and OpenShiina Tools); the C++ core
-follows it file by file (each C++ file names the C# one it comes from), and every part is checked
-against it on the same games before it counts as done.
+([docs/hybrid.md](../docs/hybrid.md)). It is now the only engine: the C# engine it was
+written from, file by file (each C++ file names the C# one it comes from), and checked against on
+the same games, is kept on the branch `legacy-csharp-engine`.
 
 ## What is here so far
 

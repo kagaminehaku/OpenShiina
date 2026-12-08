@@ -1,6 +1,5 @@
 // What every front end does to start a game: read RIO.INI (the engine version, the first script,
-// the window size), make the interpreter for that version with the platform's host, load the
-// first script into slot 0 as the engine does, and keep save data in the player's own folder.
+// the window size) and keep save data in the player's own folder.
 
 using System.IO;
 using System.Text.RegularExpressions;
@@ -24,7 +23,7 @@ public sealed class GameSetup
     public PlayerSettings Settings { get; } = PlayerSettings.Load();
 
     /// <summary>
-    /// Whether the scripts see joystick 0 (ScnVm.Joypad). The games ship with RIO.INI's Joypad=0,
+    /// Whether the scripts see joystick 0. The games ship with RIO.INI's Joypad=0,
     /// set by their own setup program, which the players do not have, so the players read the
     /// joystick unless the settings turn it off (PlayerSettings.JoypadForGame; null: RIO.INI).
     /// </summary>
@@ -57,30 +56,4 @@ public sealed class GameSetup
 
     private static int Number(string ini, string key, int fallback) =>
         Regex.Match(ini, $@"(?im)^{key}=(\d+)") is { Success: true } m ? int.Parse(m.Groups[1].Value) : fallback;
-
-    /// <summary>
-    /// The interpreter for this engine version with the first script loaded and started.
-    /// The settings choose the GPU mode and whether embedded x86 routines without a C# version are
-    /// translated or left to the interpreter.
-    /// </summary>
-    public ScnVm CreateVm(IScnHost host)
-    {
-        var vm = new ScnVm(ScnOpcodes.ForVersion(Version, Game), host)
-        {
-            Game = Game,
-            EngineVersion = (int)Math.Round(double.Parse(Version, System.Globalization.CultureInfo.InvariantCulture) * 100),
-            ScreenWidth = Width,
-            ScreenHeight = Height,
-            Joypad = Joypad,
-            Accelerator = Settings.AcceleratorForGame(),
-            PauseInBackground = Settings.PauseInBackground,
-            LoadInBackground = true,
-            FileCacheBytes = FileCachePresets.Bytes(Settings.FileCache),
-        };
-        if (!Settings.X86JitForGame())
-            vm.JitX86 = false;
-        if (!vm.LoadModule(0, StartScript, start: true))
-            throw new InvalidDataException($"{StartScript} is missing.");
-        return vm;
-    }
 }

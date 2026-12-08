@@ -29,8 +29,7 @@ public sealed class ToolsApplication : Application
     public override void Initialize()
     {
         // The player's theme (its settings), so that both look alike; the games played from the
-        // translation tab with its GPU mode and in its language, as in the player
-        OpenShiina.Game.PlayerSettings.AcceleratorFactory = () => (OpenShiina.Gpu.VulkanAccelerator.TryCreate(out string? error), error);
+        // translation tab in its language, as in the player
         var settings = OpenShiina.Game.PlayerSettings.Load();
         OpenShiina.Localization.Languages.Apply(settings.Language);
         Styles.Add(OpenShiina.App.PlayerTheme.Fluent());

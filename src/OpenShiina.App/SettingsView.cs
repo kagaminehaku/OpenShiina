@@ -302,34 +302,12 @@ public sealed class SettingsView : UserControl
             Changed();
         };
 
-        // Where the pictures are drawn, and the GPU it would be
-        var device = Muted("");
-        void ShowDevice() => device.Text = s.Renderer != Renderer.Gpu ? Strings.DrawingCpu
-            : PlayerSettings.Gpu(out string? error) is { } gpu ? gpu.Name : string.Format(Strings.NoGpu, error);
-        ShowDevice();
-        var drawing = Choice([(Renderer.Cpu, Strings.Cpu), (Renderer.Gpu, Strings.GpuVulkan)], s.Renderer, renderer =>
-        {
-            s.Renderer = renderer;
-            s.Save();
-            ShowDevice();
-        });
-
-        // The engine the games run on, and whether the C++ one is there on this platform
-        var engineNote = Muted(OpenShiina.Native.NativeEngine.LibraryVersion() != null ? Strings.EngineNativeThere : Strings.EngineNativeMissing);
-        var engine = Choice([(GameEngine.Native, Strings.EngineNative), (GameEngine.CSharp, Strings.EngineCSharp)], s.Engine, chosen =>
-        {
-            s.Engine = chosen;
-            s.Save();
-        });
-
         var levelRow = Row(Strings.GraphicsLevel, Strings.GraphicsLevelHelp, level, levelHelp);
         var details = new List<Control>
         {
             Row(Strings.Scaling, null, scaling, scalingHelp),
             Row(Strings.FsrSharpening, null, sharpness, sharpnessHelp),
-            Row(Strings.Drawing, Strings.DrawingHelp, drawing, device),
             Row(Strings.FrameRate, null, pacing, paceHelp),
-            Row(Strings.Engine, Strings.EngineHelp, engine, engineNote),
         };
         List<Control> groups;
         if (PlayerPlatform.Touch)

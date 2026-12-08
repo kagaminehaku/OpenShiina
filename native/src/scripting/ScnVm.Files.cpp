@@ -239,6 +239,28 @@ void ScnVm::ForgetKept()
     m_fileCacheSize = 0;
 }
 
+void ScnVm::ForgetKept(const std::function<bool(const std::string&)>& match)
+{
+    for (auto it = m_fileCache.begin(); it != m_fileCache.end();)
+        if (match(it->first))
+        {
+            m_fileCacheSize -= int64_t(it->second->second.size());
+            m_fileCacheOrder.erase(it->second);
+            it = m_fileCache.erase(it);
+        }
+        else
+            ++it;
+}
+
+void ScnVm::ReloadTranslation()
+{
+    m_translationTablesRead = false;
+    m_translationTables.reset();
+    m_strings.reset();
+    m_playData.reset();
+    ForgetKept([](const std::string& name) { return name.size() >= 4 && Text::EqualsIgnoreCase(name.substr(name.size() - 4), ".txt"); });
+}
+
 void ScnVm::MountArchive(const std::string& archive, bool mounted)
 {
     // A file in several archives comes from a mounted one, so what was kept may now be another

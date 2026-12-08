@@ -1,17 +1,16 @@
-// A game running on a thread of its own, as the players drive it: the C# interpreter (GameThread)
-// or the C++ engine (the players' NativeGameThread, through native/include/openshiina.h). The
-// players hold this, not the engine: docs/hybrid.md, step 4.
+// A game running on a thread of its own, as the players drive it: the C++ engine (the players'
+// NativeGameThread, through native/include/openshiina.h).
 
 namespace OpenShiina.Game;
 
-/// <summary>What a step scheduled on the game's thread may do (GameThread.Schedule).</summary>
+/// <summary>What a step scheduled on the game's thread may do (IGameRunner.Schedule).</summary>
 public interface IGameControl
 {
     /// <summary>A window message for the scripts (ScnMessage: keys, mouse buttons, the wheel).</summary>
     void WindowMessage(int message, int wParam, int lParam);
 
-    /// <summary>The C# interpreter, for what only it has (OpenShiina Tools: Play from here, the line shown); null on the C++ engine.</summary>
-    ScnVm? Interpreter { get; }
+    /// <summary>The translation's files changed (OpenShiina Tools saved them): the scenarios read from now on have the new text.</summary>
+    void ReloadTranslation();
 }
 
 public interface IGameRunner : IDisposable
@@ -48,6 +47,12 @@ public interface IGameRunner : IDisposable
 
     /// <summary>Steps run on the game's thread before frames to come: frame 0 is the next one.</summary>
     void Schedule(params (int Frame, Action<IGameControl> Do)[] steps);
+
+    /// <summary>
+    /// The message lines shown ("MAK00.TXT:28"), each time it changes, to <paramref name="shown"/>
+    /// on the engine's thread; they are looked for only from then on.
+    /// </summary>
+    void WatchLines(Action<string> shown);
 
     /// <summary>The player closes the window: the scripts run what they do on closing (WM_CLOSE) and answer.</summary>
     void RequestClose();

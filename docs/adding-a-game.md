@@ -8,26 +8,28 @@ symptoms below, with what fixed it before.
 
 ```
 dotnet build tools/ScnTools -c Release
-dotnet build tests/OpenShiina.ScnBoot -c Release
-.\tests\newgame.ps1 -Folder "<game folder>" -LikeFile <list of game folders that play>
+cmake -S native -B native/build-mingw -G Ninja -DCMAKE_SYSTEM_NAME=Windows -DCMAKE_BUILD_TYPE=Release
+cmake --build native/build-mingw --target scnboot      (MSYS2 UCRT64's cmake and g++)
+.\tests\newgame.ps1 -Folder "<game folder>"
 ```
 
 `tests/newgame.ps1` runs every step below that needs no one at the keyboard and writes
 `newgame-<folder>\report.md`: what passed, and for each finding the section of this page to
-read. `-LikeFile` is a text file with one game folder per line (the games that play): routines
-without a C# version are matched against theirs. `-NoSweep` stops before the sweep. Nothing is
-written into the game folder; the tests save in their own folders.
+read. `-NoSweep` stops before the sweep. Nothing is written into the game folder; the tests save
+in their own folders. The games run on the C++ core (`native/tools/scnboot`).
 
 1. **The game**: its executable and engine version.
 2. **Archives** (`ScnTools arccheck`): every file of the archives comes out whole with the
    game's scheme; `ScnTools datefind` when DecodeBin's date is wrong.
-3. **Opcodes and DLL functions** (`ScnTools opcheck`): what the scripts use that the player
-   does not do yet.
-4. **Embedded x86 routines** (`ScnTools routines`): each routine the scripts call, and its C#
-   version.
-5. **From the start** (ScnBoot): the logos, the title, the first scenes.
+3. **Opcodes and DLL functions**: what the scripts use that the engine does not do yet (a
+   script error on the opcode).
+4. **Embedded x86 routines**: each routine the scripts call needs its C++ version.
+5. **From the start** (scnboot): the logos, the title, the first scenes.
 6. **The sweep** (`tests/sweep.ps1`): every scenario run to its end.
 7. **The docs**, once it plays through.
+
+The C# engine the players ran before, with the tools that ran it (ScnBoot, `ScnTools opcheck`,
+`routines`, `routinecheck` against the x86 code), is on the branch `legacy-csharp-engine`.
 
 ## 1. The game
 
@@ -67,54 +69,42 @@ every S25 (index and row tables inside the file), scenario TXT (strict Shift-JIS
 
 ## 3. Missing opcodes
 
-`ScnTools opcheck [-o <folder>] <game folder>` lists the opcodes no handler of ScnVm takes and
-the DLL functions of `01A4` it does not do, with where the scripts use them (`-o`: the
-disassembly). For each:
+An opcode no handler of the C++ engine takes, or a DLL function of `01A4` it does not do, stops
+the game with a script error saying which and where (scnboot's output, the sweep's logs). For
+each:
 
-1. Read what the scripts do around it (the disassembly) and what the opcode does in the engine:
-   its handler's address is in the opcode table (`Data/ScnOps/ops_v*.tsv`), the code in an
-   executable of that engine version (REMPLUS.EXE for 2.50, a memory dump for a packed one).
-2. Write the handler as the engine does it, in the ScnVm file of its kind, with a comment saying
-   what it is and where it was read.
+1. Read what the scripts do around it and what the opcode does in the engine: its handler's
+   address is in the opcode table (`Data/ScnOps/ops_v*.tsv`), the code in an executable of that
+   engine version (REMPLUS.EXE for 2.50, a memory dump for a packed one).
+2. Write the handler as the engine does it, in the `native/src/scripting/ScnVm.*.cpp` file of
+   its kind, with a comment saying what it is and where it was read.
 3. A DLL function (user32, kernel32): what the game needs of it; a device or DRM library (HID,
    Steam) answers as when there is none.
 
-opcheck also says when a module's code is mostly data (low "code %"): an opcode found there may
-be data read as code (Libra's fan disc: `000A`).
+An opcode found in a module whose code is mostly data may be data read as code (Libra's fan
+disc: `000A`).
 
-## 4. Routines without C#
+## 4. Routines without C++
 
-Every x86 routine a game runs gets a C# version, found by the signature of its code
-(ScnVm.NativeKernels.cs, NativeRoutines.cs). The tests check it: ScnBoot prints `[no C#] routine
-<address> <signature> (<module+offset>)` when one without is first called and ends with exit code
-3, tests/sweep.ps1 ends with an error listing them, and newgame.ps1 makes each a finding.
-`ScnTools routines <game folder> --like <folders>`
-lists the routines the scripts call (`0276`), their signatures and C# versions, and matches
-those without one against the other games' by their shape (the instructions without their
-numbers):
+Every x86 routine a game runs gets a C++ version, found by the signature of its code
+(`native/src/scripting/ScnVm.NativeKernels.cpp`, `NativeRoutines.cpp`); the C++ core has no x86
+interpreter, so one without stops the game: `Embedded x86 routine at module offset <offset>
+(signature <signature>) needs the x86 interpreter`. tests/sweep.ps1 ends with an error listing
+them (exit code 3), and newgame.ps1 makes each a finding.
 
-- **Same shape as a routine with a C# version**: most often that routine with its buffers
-  elsewhere (Chuuni Hime's and Chiccha's blur). `ScnTools routine <game> <module> <offset>
-  --like <other game> <module> <offset>` shows the instructions that differ, with their numbers:
-  if they are only addresses of the routine's own data, add the signature to the C# version; if
-  they are constants the C# code uses (a size, a count: Chiccha's samples are 26 x 26 where
-  Chuuni Hime's are 25 x 25), make the C# version take them.
+- **Same shape as a routine with a C++ version**: most often that routine with its buffers
+  elsewhere (Chuuni Hime's and Chiccha's blur): add the signature to it, or make it take the
+  constants that differ (a size, a count: Chiccha's samples are 26 x 26 where Chuuni Hime's are
+  25 x 25).
 - **A new routine**: read engine-notes.md's list of routines first (the names say what they do;
-  "16" in a name is the build, not the pixel size), then write it in C# with the x86 code's
+  "16" in a name is the build, not the pixel size), then write it in C++ with the x86 code's
   results, byte for byte.
-- **Check**: `SCNBOOT_VERIFY_NATIVE=<signature>` in ScnBoot runs the x86 code as well and stops
-  at the first byte the C# version writes otherwise (`=1`: every C# routine; large zooms take
-  long on the interpreter). A routine neither the start nor the sweep reaches (menus, saves) is
-  checked on its own: `ScnTools routinecheck <game> <module> <offset> <l[] spec>` runs both on
-  random input (the spec gives each l[i]: `b<bytes>` a buffer, `w<bytes>` a work buffer not
-  compared (scale32's tables), `300` a number, `396-7680` a
-  random one, `_` 0; Chiccha's block: `b29700,b576000,396-7680`; after a `;` the same for f[],
-  for a routine that takes its arguments from there: `_;b1440000,b22500`). A routine that
-  pushes one more dword before it reads its arguments takes them from l[], not f[]: a check
-  that differs from the first byte on says so.
-
-A routine the sweep runs without a C# version shows in its logs (`routine ... : interpreter` or
-`translated`); newgame.ps1 lists them.
+- **Check**: the x86 interpreter that ran a routine's own code beside its version, byte for byte
+  (`SCNBOOT_VERIFY_NATIVE`, `ScnTools routines` / `routine` / `routinecheck` on random input), is
+  on the branch `legacy-csharp-engine`, with the C# versions the C++ ones were written from.
+  `native/tools/kernelcheck` checks the C++ vector paths against their plain loops; the
+  pictures of a sweep before and after a change are compared with
+  `native/tools/scnrun/screencompare.py`.
 
 ## 5. From the start
 
@@ -124,8 +114,7 @@ It stops on a script error with the opcode and where; the usual first stops:
 - **A message box at the start**: START checks the executable (`03C2`: its checksum, read from
   the error message or the script's comparison), the disc (`0A30`) or a file. The player answers
   as the engine would for the shipped .exe (Can Fes!, Saimin Seikatsu, Chuuchuu Nurse).
-- **A DLL function or an opcode**: as in step 3 (opcheck does not see DLL calls made through a
-  table at run time).
+- **A DLL function or an opcode**: as in step 3.
 - **It stands still**: SCNBOOT_STALL=<s> stops a frame running longer and reports where the
   interpreter is; SCNBOOT_MOUSE / SCNBOOT_PRESS click or press past a screen waiting for input.
 
@@ -136,7 +125,7 @@ It stops on a script error with the opcode and where; the usual first stops:
 still after a line of its last message).
 
 A game whose story is in SCN modules and has no scenario TXT (Cleavage, Tekoire Princess!) cannot
-be swept: run it from its title in ScnBoot for a long time instead, with `SCNBOOT_SWEEP=1`,
+be swept: run it from its title in scnboot for a long time instead, with `SCNBOOT_SWEEP=1`,
 `SCNBOOT_SWEEP_STUCK` very large, `SCNBOOT_MOUSE` clicking the title's START (`frame:x,y:1`) and
 `SCNBOOT_SWEEP_FROM` after it, and `SCNBOOT_FILES=1` to see which modules load; a route the
 clicks never choose can be started by `SCNBOOT_FILE` (its first module read in place of the
@@ -179,7 +168,7 @@ a picture whose index had a wrong dword, from DecodeBin's date). Take such check
    GARbro-Mod as well.
 
 When a fix changes code every game goes through (decryption, the archives' lookup, a handler or
-a C# routine others use), sweep the games it touches again before committing.
+a C++ routine others use), sweep the games it touches again before committing.
 
 ## Symptoms and what they were
 
@@ -190,9 +179,9 @@ a C# routine others use), sweep the games it touches again before committing.
 | A file the scripts ask for is missing | a file of another archive read (mount order) | Chiccha na Hanayome |
 | A message box at the start | `03C2` checksum, the disc check | Can Fes!, Chuuchuu Nurse, Saimin Seikatsu |
 | "Program File Error" at the start | START compares its .exe with a copy in its archives; that copy is given for the .exe now (GameData.ExecutableCopy) | Miko Dashi (a patched .exe) |
-| A script error on an opcode | a handler not written yet (opcheck) | most games |
-| Frames of seconds | an x86 routine on the interpreter (a new build of a known one) | Chuuni Hime, Chiccha na Hanayome, Sorcery Jokers |
-| 1 frame a second in the menus | SSE2 routines on the interpreter | the Bitch games |
+| A script error on an opcode | a handler not written yet | most games |
+| Frames of seconds, or "needs the x86 interpreter" | an x86 routine without a native version (a new build of a known one); the C# engine ran it on its x86 interpreter | Chuuni Hime, Chiccha na Hanayome, Sorcery Jokers |
+| 1 frame a second in the menus | SSE2 routines on the C# engine's x86 interpreter | the Bitch games |
 | Out of the scripts' memory | the heap's size; for an .exe that is large address aware, whether the flag is read (engine-notes.md, "Heap") | Bitch Gakuen, Kyuuketsuki no Libra; Nukitashi 2 (its high heap) |
 | Every scenario of the sweep stuck with no line shown | "Play from here" did not find the new game in TOPMENU.SCN (ScnVm.Warp.cs) | Boku Igai no Otoko o Shiranai Kanojo |
 | The archives open with another game's scheme, files not whole | GameMap lacks the .exe and the archives' names hold another game's | Nukitashi 2 |

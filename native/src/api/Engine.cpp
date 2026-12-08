@@ -8,12 +8,15 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <format>
 #include <memory>
 #include <mutex>
 #include <string>
+#include <string_view>
+#include <vector>
 
 #include "archives/FormatManager.h"
 #include "audio/ScnMixer.h"
@@ -393,6 +396,8 @@ struct os_engine
     std::unique_ptr<EngineHost> Host;
     std::unique_ptr<ScnVm> Vm;
     std::string Error;
+    // The scenario line shown last (os_set "lines"), UTF-8
+    std::string Line;
     bool Failed = false;
     bool Started = false;
 };
@@ -642,6 +647,41 @@ int32_t os_set(os_engine* engine, const char* setting, const char* value)
         engine->Vm->ReadAhead = on;
         return 1;
     }
+    if (name == "play_from" && !engine->Started)
+    {
+        // "FILE.TXT:line", then the game's scenarios, a line each
+        std::vector<std::string> lines;
+        for (size_t from = 0; from <= std::strlen(value);)
+        {
+            size_t end = std::string_view(value).find('\n', from);
+            if (end == std::string_view::npos)
+                end = std::strlen(value);
+            if (end > from)
+                lines.push_back(Text::Utf8ToCp932(std::string(value + from, end - from)));
+            from = end + 1;
+        }
+        size_t colon = lines.empty() ? std::string::npos : lines[0].rfind(':');
+        if (colon == std::string::npos || colon == 0)
+            return 0;
+        int line = std::atoi(lines[0].c_str() + colon + 1);
+        if (line <= 0)
+            return 0;
+        engine->Vm->PlayFrom(lines[0].substr(0, colon), line, std::vector<std::string>(lines.begin() + 1, lines.end()));
+        return 1;
+    }
+    if (name == "lines")
+    {
+        if (on)
+            engine->Vm->LineShown = [engine](const std::string& id) { engine->Line = id; };
+        else
+            engine->Vm->LineShown = nullptr;
+        return 1;
+    }
+    if (name == "reload_translation")
+    {
+        engine->Vm->ReloadTranslation();
+        return 1;
+    }
     return 0;
 }
 
@@ -656,6 +696,8 @@ int32_t os_report(os_engine* engine, const char* what, char* buffer, int32_t siz
         text = engine->Setup.Game;
     else if (name == "engine")
         text = engine->Setup.Version;
+    else if (name == "line")
+        text = engine->Line;
     else
         return -1;
     CopyText(text, buffer, size);

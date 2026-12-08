@@ -493,6 +493,10 @@ public:
     std::function<void(const std::string&)> LineShown;
     /// The scenario line shown last, or empty.
     std::string ShownLine;
+    /// The translation's files changed while the game plays (OpenShiina Tools saved them): the
+    /// tables and strings are read again when next needed, and the scenarios kept go, so that a
+    /// scenario the scripts read from now on has the new text. The interpreter's thread.
+    void ReloadTranslation();
     /// A movie plays (a slot's, a graph's or the movie window's at state 3).
     bool MoviePlaying() const
     {
@@ -851,6 +855,7 @@ private:
     std::optional<std::string> TranslationByFileName(const std::string& name);
     std::optional<int64_t> TranslationFileSize(const std::string& name);
     void ForgetKept();
+    void ForgetKept(const std::function<bool(const std::string&)>& match);
     void MountArchive(const std::string& archive, bool mounted);
     void Kept(const std::string& name, openshiina::Bytes& data);
     void Translate(const std::string& name, openshiina::Bytes& data);

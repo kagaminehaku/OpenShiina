@@ -187,10 +187,17 @@ players can run either while the move is checked.
 
 ### 6. The switch over
 
-- [ ] The C++ core the players' default; a release with both (the C# engine as a fallback setting).
-- [ ] Then the C# engine taken out of master (it stays on `legacy-csharp-engine`), "fix both"
-  ended; docs (engine-notes.md, adding-a-game.md, the README) on the C++ core. The tools moved
-  by then keep working; one not moved yet is moved before the C# engine goes.
+- [x] The C++ core the players' default; a release with both (the C# engine as a fallback setting:
+  0.9.0 to 0.9.1.2).
+- [x] Then the C# engine taken out of master (2026-12-09; it stays on `legacy-csharp-engine`, moved
+  up to master's last commit with it), "fix both" ended. The players and OpenShiina Tools run the
+  C++ core only: no Engine setting, no fallback, no GPU mode of the C# engine (OpenShiina.Gpu; the
+  Switch keeps its compute shaders, now `native/player/compute`), no x86 translation. Tools' Play
+  from here and the line shown are the C API's (`os_set` "play_from", "lines",
+  "reload_translation"; `os_report` "line"). Gone with it: ScnBoot, NativeBoot, X86Gen,
+  ShaderBuild, GdiEllipseCheck, and ScnTools' dis, opcheck, routines, routine, routinecheck and
+  routinebench; tests/sweep.ps1 and newgame.ps1 run `native/tools/scnboot`. adding-a-game.md is on
+  the C++ core; engine-notes.md and compatibility.md keep the C# file names of their time.
 
 ## Room for a second engine
 

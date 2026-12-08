@@ -236,11 +236,11 @@ if(NINTENDO_SWITCH)
             COMMENT "uam ${name}.glsl")
         list(APPEND PLAYER_SHADERS "${output}")
     endforeach()
-    # The GPU mode's compute shaders are the C# player's (src/OpenShiina.Gpu/Shaders, Vulkan GLSL): its
-    # push constants become a uniform block (every parameter a 4-byte scalar, the same layout), and
+    # The GPU mode's compute shaders (player/compute, Vulkan GLSL, first written for the C# player's
+    # Vulkan mode): their push constants become a uniform block (every parameter a 4-byte scalar, the same layout), and
     # "packed", a word mesa's GLSL keeps for itself, another name
     foreach(name subpixel32 rotatezoom scale enlarge16)
-        set(source "${CMAKE_CURRENT_SOURCE_DIR}/../src/OpenShiina.Gpu/Shaders/${name}.comp")
+        set(source "${CMAKE_CURRENT_SOURCE_DIR}/player/compute/${name}.comp")
         set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${source}")
         file(READ "${source}" text)
         string(REPLACE "layout(push_constant) uniform" "layout(std140, binding = 0) uniform" text "${text}")

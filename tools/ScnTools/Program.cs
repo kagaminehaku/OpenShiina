@@ -3,27 +3,19 @@
 //   ScnTools opscan <preset> <out.tsv>
 //   ScnTools opscan <exe> <interp> <dispStart> <loopHead> <invalid> <getVar> <setVar> <getVarAdr> <out.tsv> <dispEnd> [ctxReg] [pcPtrReg] [pcGlobal]
 //       Derive the opcode table from an unpacked engine executable (addresses in hex).
-//   ScnTools dis <table.tsv> <out.txt> <file.scn>...
-//       Disassemble .SCN files with an opcode table (tables\ops_*.tsv).
-//   ScnTools opcheck [-o <folder>] <game folder>...
-//       The opcodes and DLL functions of a game's scripts the player does not run yet (OpCheck.cs);
-//       -o writes each game's disassembly there.
 //   ScnTools arccheck <game folder>
 //       Whether every file of a game's archives comes out whole with its scheme (ArcCheck.cs).
 //   ScnTools datefind <game folder> [--apply <Formats.Json>]
 //       The date of DecodeBin at 0x1020 that makes the game's files whole (DateFind.cs).
 //   ScnTools files <game folder> [pattern] / extract <game folder> <pattern> <out folder>
 //       The entries of a game's archives, or those files decoded (GameFiles.cs).
-//   ScnTools routines <game folder> [--like <game folder>...]
-//   ScnTools routine <game folder> <module> <hex offset> [--like <game folder> <module> <hex offset>]
-//   ScnTools routinecheck <game folder> <module> <hex offset> <l[] spec> [cases]
-//   ScnTools routinebench <game folder> <module> <hex offset> <l[] spec> [runs]
-//       The embedded x86 routines, their signatures and C# versions; a C# version against the
-//       x86 code on random input (Routines.cs).
 //   ScnTools fingerprint [--check] <folder>...
 //       text.tsv's originals as fingerprints, for the tables shared in shared-translations/
 //       (TranslationFingerprints.cs); --check fails when a line of a game is left.
-//   The steps of trying a new game with these: docs/adding-a-game.md (tests/newgame.ps1).
+//   The steps of trying a new game with these: docs/adding-a-game.md (tests/newgame.ps1). The
+//   commands that ran the C# engine (dis, opcheck, routines, routine, routinecheck, routinebench)
+//   are on the branch legacy-csharp-engine; the C++ core has its own (native/tools: routinecheck,
+//   scnrun, scnboot).
 
 // Engine builds already analysed. The executables are memory dumps of the unpacked games;
 // the addresses are those of that dump.
@@ -52,38 +44,22 @@ if (args.Length >= 11 && args[0] == "opscan")
     OpAnalyzer.Run(args.Skip(1).ToArray());
     return 0;
 }
-if (args.Length >= 2 && args[0] == "opcheck")
-    return OpCheck.Run(args.Skip(1).ToArray());
 switch (args.Length > 0 ? args[0] : "")
 {
     case "arccheck": return ArcCheck.Run(args[1..]);
     case "datefind": return DateFind.Run(args[1..]);
     case "files": return GameFiles.List(args[1..]);
     case "extract": return GameFiles.Extract(args[1..]);
-    case "routines": return Routines.RunAll(args[1..]);
-    case "routine": return Routines.RunOne(args[1..]);
-    case "routinecheck": return Routines.RunCheck(args[1..]);
-    case "routinebench": return Routines.RunBench(args[1..]);
     case "fingerprint": return TranslationFingerprints.Run(args[1..]);
-}
-if (args.Length >= 4 && args[0] == "dis")
-{
-    ScnDisasm.Run(args.Skip(1).ToArray());
-    return 0;
 }
 
 Console.WriteLine("""
     ScnTools opscan <preset> <exe> <out.tsv>        presets: senaplus, oreimoplus, aoj
     ScnTools opscan <exe> <interp> <dispStart> <loopHead> <invalid> <getVar> <setVar> <getVarAdr> <out.tsv> <dispEnd> [ctxReg] [pcPtrReg] [pcGlobal]
-    ScnTools dis <table.tsv> <out.txt> <file.scn>...
-    ScnTools opcheck [-o <folder>] <game folder>...
     ScnTools arccheck <game folder>
     ScnTools datefind <game folder> [--apply <Formats.Json>]
     ScnTools files <game folder> [pattern]
     ScnTools extract <game folder> <pattern> <out folder>
-    ScnTools routines <game folder> [--like <game folder>...]
-    ScnTools routine <game folder> <module> <hex offset> [--like <game folder> <module> <hex offset>]
-    ScnTools routinecheck <game folder> <module> <hex offset> <l[] spec: b65536,300,3840-7680,_> [cases]
-    ScnTools routinebench <game folder> <module> <hex offset> <l[] spec> [runs]
+    ScnTools fingerprint [--check] <folder>...
     """);
 return 1;

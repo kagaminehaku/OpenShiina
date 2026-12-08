@@ -1089,7 +1089,9 @@ done (99.7% of the lines).
 
 ## Sweeping
 
-`tests/sweep.ps1 -Folder <game folder>` runs every scenario of a game through ScnBoot, each from
+`tests/sweep.ps1 -Folder <game folder>` runs every scenario of a game through scnboot (the C++
+core's test runner; the results below up to 0.9.1.2 are mostly the C# engine's ScnBoot, kept on
+the branch `legacy-csharp-engine`), each from
 its first line in a process of its own (four at a time): the game starts at once at that
 scenario, as OpenShiina Tools' "Play from here" does (no logos, no title), and runs with Ctrl
 held (the games' skip) while Return and clicks make the choices. A scenario is done when a line

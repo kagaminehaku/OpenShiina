@@ -11,6 +11,11 @@ note says where something was found, not that it holds for that game alone; what
 engine versions or builds says so. Facts marked *(verified)* were checked against the eleven
 games' data or the engine code; everything else is an inference and says so.
 
+These notes were written with the C# engine, which the players ran until 0.9.1.2 and which is
+kept on the branch `legacy-csharp-engine`: the files they name (`ScnVm.Text.cs`, ScnBoot's
+switches, `OPENSHIINA_X86JIT`...) are that engine's. The C++ core (`native/src/scripting`) has
+the same files as `.cpp`, each naming the C# one it was written from.
+
 ## 1. Archives
 
 Each game folder holds `*_D.WAR` (UI graphics), `*_G.WAR` (CG, sprites, backgrounds; Azu Plus also

@@ -71,8 +71,6 @@ public sealed class OpenShiinaApplication : Application
     public override void Initialize()
     {
         Game.StartupLog.Mark("Avalonia: the application initialises");
-        // The GPU mode (Settings): Vulkan compute, made when a game first asks for it
-        Game.PlayerSettings.AcceleratorFactory = () => (Gpu.VulkanAccelerator.TryCreate(out string? error), error);
         Game.StartupLog.Mark("Avalonia: the theme loads");
         // Fluent's controls in the colours of the theme the settings name (PlayerTheme.cs), the
         // screens in their language (Localization/Languages.cs)

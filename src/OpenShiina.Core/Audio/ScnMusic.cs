@@ -8,7 +8,7 @@ using OpenShiina.Scripting;
 
 namespace OpenShiina.Audio;
 
-public sealed class ScnMusic(ScnMixer mixer) : IScnMusic, IDisposable
+public sealed class ScnMusic(ScnMixer mixer) : IDisposable
 {
     private sealed class Stream(byte[] file)
     {

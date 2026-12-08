@@ -37,7 +37,6 @@
 
   <ItemGroup>
     <ProjectReference Include="..\OpenShiina.Core\OpenShiina.Core.csproj" />
-    <ProjectReference Include="..\OpenShiina.Gpu\OpenShiina.Gpu.csproj" />
     <ProjectReference Include="..\OpenShiina.Native\OpenShiina.Native.csproj" />
   </ItemGroup>
 
