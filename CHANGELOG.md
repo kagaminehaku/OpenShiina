@@ -7,8 +7,9 @@ What changed in each release of OpenShiina, the newest first. The downloads are 
 ## Unreleased
 
 - **Faster scaling of unchanged pictures**: the C++ engine gives again the last result of
-  scale32's SSE2 build when a game scales the same unchanged picture with the same arguments
-  (Sis△Camp scales its 1920 x 1080 background every frame: about half the time), and the index
+  scale32 (MMX and SSE2 builds) when a game scales the same unchanged picture with the same
+  arguments (Sis△Camp scales its 1920 x 1080 background every frame: about half the time; Can
+  Fes! 2.4 s -> 0.9 s over a scenario, Oreimo 188 -> about 90 ms), and the index
   of WARC 1.2-1.6 archives unpacks 1.6 to 2.5 times as fast. Both ideas come from the
   [retrom-project/OpenShiina](https://github.com/retrom-project/OpenShiina) fork.
 

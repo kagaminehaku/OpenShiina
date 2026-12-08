@@ -607,8 +607,8 @@ private:
 
     uint8_t* At(int address) { return m_memory->At(uint32_t(address)); }
 
-    // The last results of scale32's SSE2 build (RoutineMemo.h)
-    RoutineMemo m_scale32SseMemo;
+    // The last results of scale32 and its SSE2 build (RoutineMemo.h)
+    RoutineMemo m_scale32Memo, m_scale32SseMemo;
     /// The bytes from the address that are one piece of memory, at most length.
     int InPiece(int address, int length) const { return int(ScnAddressSpace::Contiguous(uint32_t(address), length)); }
 

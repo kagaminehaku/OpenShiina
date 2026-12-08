@@ -1,7 +1,9 @@
-// The last results of a scaling routine (scale32's SSE2 build), to give again when the scripts
-// call it once more with the same arguments on the same source pixels. Some games scale an
+// The last results of a scaling routine (scale32 and its SSE2 build), to give again when the
+// scripts call it once more with the same arguments on the same source pixels. Some games scale an
 // unchanged picture every frame: Sis△Camp the 1920 x 1080 background to 1280 x 720 (466 of 502
-// calls of a scenario; the routine's time about halved). enlarge32 gains nothing from it: The
+// calls of a scenario; the routine's time about halved), Oreimo a 1000 x 750 picture to 800 x 600
+// (103 of 106; 188 -> 78-103 ms), Can Fes! (1,375 calls of HAREMB.TXT: 2.4 s -> 0.9 s). enlarge32
+// gains nothing from it: The
 // Pillagers of Raillore enlarges an unchanged 960 x 540 picture to 1920 x 1080 1,173 times of
 // 1,589, but comparing and copying its rows costs what enlarging them does.
 //
@@ -33,7 +35,8 @@ struct MemoRows
 class RoutineMemo
 {
 public:
-    using Key = std::array<int, 12>;
+    // the arguments, and what else the result depends on (unused ones 0)
+    using Key = std::array<int, 15>;
 
     /// True when the destination holds this call's result: it already did, or the kept rows were
     /// written to it again.

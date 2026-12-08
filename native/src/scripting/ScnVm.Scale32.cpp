@@ -687,6 +687,19 @@ bool ScnVm::Scale32(int dst, int dstPitch, int dl, int dt, int dr, int db, int s
         }
     }
 
+    // The same call on the same source pixels as one before: its result. The tables above are written
+    // every call (Can Fes! reads them after); the pair Can Fes!'s build reads from its work buffer is
+    // part of the key. Not when the destination shares bytes with the source.
+    int sourceRows = work.RowY[nr] + ((rows[nr - 1].Flags & 0x40) != 0 ? 1 : 0);
+    MemoRows reads{srcX, srcPitch, sourceRows, bytes}, writes{dstRow, dstPitch, int(nr), int(nc) * 4};
+    int64_t readEnd = srcX + int64_t(sourceRows - 1) * srcPitch + bytes, writeEnd = dstRow + int64_t(nr - 1) * dstPitch + int64_t(nc) * 4;
+    bool memo = srcPitch > 0 && dstPitch > 0 && (readEnd <= dstRow || writeEnd <= srcX);
+    RoutineMemo::Key key{dst, dstPitch, dl, dt, dr, db, src, srcPitch, sl, st, sr, sb,
+                         (lastAlways ? 1 : 0) | (carryShared ? 2 : 0) | (firstLast ? 4 : 0), firstLast ? int(firstLast->first) : 0,
+                         firstLast ? int(firstLast->second) : 0};
+    if (memo && m_scale32Memo.Reuse(*this, key, reads, writes))
+        return true;
+
     // (the work is the source's pixels as much as the destination's: a save's thumbnail of a whole
     // screen, few pixels made from many, went to the CPU at 23-41 ms on the Switch)
     if (carried.empty() && UseGpu("scale32", std::max(int64_t(nr) * int64_t(nc), int64_t(width) * int64_t(work.RowY[nr]))))
@@ -703,7 +716,11 @@ bool ScnVm::Scale32(int dst, int dstPitch, int dl, int dt, int dr, int db, int s
         if (!ScaleOnGpu(0, rowEntries, rowFrom, columnEntries, columnFrom, width, srcX, srcPitch, dstRow, dstPitch, fullRow, fullCol, firstLast))
             GpuFailed("scale32");
         else if (!GpuCheck)
+        {
+            if (memo)
+                m_scale32Memo.Keep(*this, key, reads, writes);
             return true;
+        }
     }
     // (the source's rows and the destination's apart: the rows read where they are as the destination
     // is written, ScaleRowDirect; else each row's parts made before it is written)
@@ -848,6 +865,8 @@ bool ScnVm::Scale32(int dst, int dstPitch, int dl, int dt, int dr, int db, int s
         }
     });
     GpuDone("scale32");
+    if (memo)
+        m_scale32Memo.Keep(*this, key, reads, writes);
     return true;
 }
 
