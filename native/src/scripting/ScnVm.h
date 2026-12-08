@@ -1120,6 +1120,17 @@ private:
             m_inTranslation[index] = false;
     }
     bool IsGaiji(const openshiina::Bytes& ch, int length) const { return KindOf(ch, length) != ScnGaiji::Kind::None; }
+    // The scripts lay a message out by its characters (START's "_r" after so many, a block's width
+    // as so many full-width cells), and a translation's codes are not the original's characters:
+    // Raillore centres each message by that width, and a translated one, counted wider, starts left
+    // of 0 (its first characters cut off). While a translation is played the right edge is compared
+    // signed (unsigned, as the engine does, every character at an x below 0 was past it and went
+    // to a line of its own), and a message with a translation's codes that starts left of 0 is
+    // moved to 0 (SetText).
+    bool PastRight(int right, int x) const { return m_gaiji.Used() > 1 ? right <= x : uint32_t(right) <= uint32_t(x); }
+    bool HasTranslation(int text);
+    // Each record's text has a translation's codes (SetText)
+    std::array<bool, TextRecords> m_translatedText{};
     ScnGaiji::Kind KindOf(const openshiina::Bytes& ch, int length) const
     {
         return length == 2 && ch.size() >= 2 ? m_gaiji.KindOf(ch[0] << 8 | ch[1]) : ScnGaiji::Kind::None;

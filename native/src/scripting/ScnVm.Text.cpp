@@ -346,6 +346,28 @@ void ScnVm::SetText(int rec, int x, int y, int text)
     S(rec, RCount, 0);
     S(rec, RKinsoku, 0);
     S(rec, RAligned, 0);
+    // A translated message is kept right of 0 as it is drawn (ScnVm.h, PastRight; DrawChar)
+    m_translatedText[index] = m_gaiji.Used() > 1 && HasTranslation(text);
+}
+
+bool ScnVm::HasTranslation(int text)
+{
+    // Shift-JIS up to the end of the string (or 4 KB): a two-byte character that is a translation's code
+    for (int p = text, end = text + 4096; p < end;)
+    {
+        uint8_t b = ReadByte(p);
+        if (b == 0)
+            return false;
+        if ((b >= 0x81 && b <= 0x9F) || (b >= 0xE0 && b <= 0xFC))
+        {
+            if (m_gaiji.KindOf(b << 8 | ReadByte(p + 1)) != ScnGaiji::Kind::None)
+                return true;
+            p += 2;
+        }
+        else
+            p++;
+    }
+    return false;
 }
 
 void ScnVm::ClearGlyphs(int rec)
@@ -1487,6 +1509,14 @@ bool ScnVm::DrawChar(int rec, int surface, bool invalidate)
         S(rec, RColorDirty, G(rec, RColorDirty) & ~2);
     if (G(rec, RIndent) == 0)
         FindIndent(rec, font, dc);
+    // A translated message the scripts placed left of 0 moves to 0 (ScnVm.h, PastRight)
+    if (m_translatedText[size_t(G(rec, RIndex) % TextRecords)] && G(rec, RLeft) < 0)
+    {
+        int shift = -G(rec, RLeft);
+        S(rec, RLeft, 0);
+        S(rec, RX, G(rec, RX) + shift);
+        S(rec, RPrevX, G(rec, RPrevX) + shift);
+    }
 
     int length = TakeChar(rec);
     openshiina::Bytes ch = CharBytes(rec, 4);
@@ -1495,7 +1525,7 @@ bool ScnVm::DrawChar(int rec, int surface, bool invalidate)
     ScnGaiji::Kind kind = KindOf(ch, length);
     m_cellsOnLine[kindAt]++;
     if (kind == ScnGaiji::Kind::Letters && m_lastKind[kindAt] != ScnGaiji::Kind::Letters && dc && G(rec, RX) > G(rec, RLeft) + G(rec, RIndent)
-        && uint32_t(G(rec, RX) + WordWidth(rec, font, ch)) > uint32_t(TranslationRight(rec, font)))
+        && PastRight(TranslationRight(rec, font), G(rec, RX) + WordWidth(rec, font, ch) - 1))
     {
         int oldX = G(rec, RX);
         S(rec, RX, G(rec, RLeft));
@@ -1521,7 +1551,7 @@ bool ScnVm::DrawChar(int rec, int surface, bool invalidate)
             pitch = G(rec, RWidePitch);
         end = uint32_t(x + pitch + G(rec, RSpacing) * length);
     }
-    if (uint32_t(G(rec, RRight)) <= end && FindIn(rec + OKinsoku2, ch))
+    if (PastRight(G(rec, RRight), int(end)) && FindIn(rec + OKinsoku2, ch))
     {
         int oldX = G(rec, RX);
         S(rec, RX, G(rec, RLeft));
@@ -1591,7 +1621,7 @@ bool ScnVm::DrawChar(int rec, int surface, bool invalidate)
     }
     S(rec, RCount, G(rec, RCount) + length);
     S(rec, RLineStart, 0);
-    if (uint32_t(G(rec, RRight)) <= uint32_t(G(rec, RX)))
+    if (PastRight(G(rec, RRight), G(rec, RX)))
     {
         S(rec, RPrevX, G(rec, RX));
         S(rec, RX, G(rec, RLeft));
