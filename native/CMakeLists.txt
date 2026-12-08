@@ -72,6 +72,7 @@ add_library(openshiina_core STATIC
     src/platform/DibShapes.cpp
     src/platform/Files.cpp
     src/scripting/ParallelRows.cpp
+    src/scripting/RoutineMemo.cpp
     src/scripting/ScnAddressSpace.cpp
     src/scripting/ScnOpcodes.cpp
     src/scripting/ScnFonts.cpp

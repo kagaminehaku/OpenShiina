@@ -404,6 +404,11 @@ bool ScnVm::Scale32Sse(int dst, int dstPitch, int dl, int dt, int dr, int db, in
     int64_t srcEnd = srcX + int64_t(height - 1) * srcPitch + width * int64_t(4), dstEnd = dstRow + int64_t(nr - 1) * dstPitch + nc * int64_t(4);
     if (srcPitch <= 0 || dstPitch <= 0 || (srcX < dstEnd && dstRow < srcEnd))
         return false;
+    // The same call on the same source pixels as one before: its result
+    RoutineMemo::Key key{dst, dstPitch, dl, dt, dr, db, src, srcPitch, sl, st, sr, sb};
+    MemoRows reads{srcX, srcPitch, height, width * 4}, writes{dstRow, dstPitch, nr, nc * 4};
+    if (m_scale32SseMemo.Reuse(*this, key, reads, writes))
+        return true;
 
     constexpr const char* Routine = "scale32 (SSE2 build)";
     if (UseGpu(Routine, int64_t(nr) * nc))
@@ -420,7 +425,10 @@ bool ScnVm::Scale32Sse(int dst, int dstPitch, int dl, int dt, int dr, int db, in
         if (!Scale32SseOnGpu(rowEntries, columnEntries, width, height, srcX, srcPitch, dstRow, dstPitch, wholeX, wholeY, wholeXY))
             GpuFailed(Routine);
         else if (!GpuCheck)
+        {
+            m_scale32SseMemo.Keep(*this, key, reads, writes);
             return true;
+        }
     }
     // Rows are independent: they run on several cores (the result does not depend on it)
     ParallelRows::For(nr, int64_t(nr) * nc * 4, [&](int from, int to) {
@@ -553,6 +561,7 @@ bool ScnVm::Scale32Sse(int dst, int dstPitch, int dl, int dt, int dr, int db, in
         }
     });
     GpuDone(Routine);
+    m_scale32SseMemo.Keep(*this, key, reads, writes);
     return true;
 }
 

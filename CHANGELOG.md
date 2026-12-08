@@ -4,6 +4,14 @@ What changed in each release of OpenShiina, the newest first. The downloads are 
 [Releases](https://github.com/kagaminehaku/OpenShiina/releases) page; the state of every game is in
 [docs/compatibility.md](docs/compatibility.md).
 
+## Unreleased
+
+- **Faster scaling of unchanged pictures**: the C++ engine gives again the last result of
+  scale32's SSE2 build when a game scales the same unchanged picture with the same arguments
+  (Sis△Camp scales its 1920 x 1080 background every frame: about half the time), and the index
+  of WARC 1.2-1.6 archives unpacks 1.6 to 2.5 times as fast. Both ideas come from the
+  [retrom-project/OpenShiina](https://github.com/retrom-project/OpenShiina) fork.
+
 ## 0.9.1.2 (2026-12-05)
 
 - **macOS support (`macos-arm64`, `macos-x64`)**: `.app` bundles (ad-hoc signed, `.icns` icon)

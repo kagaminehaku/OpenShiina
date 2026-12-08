@@ -41,6 +41,7 @@
 #include "scripting/ScnOpcodes.h"
 #include "formats/MovieAhead.h"
 #include "game/TranslationTables.h"
+#include "scripting/RoutineMemo.h"
 #include "scripting/ScnGaiji.h"
 #include "scripting/ScnTypes.h"
 #include "scripting/X86Routine.h"
@@ -605,6 +606,9 @@ private:
     static constexpr uint32_t HighHeapRegion = 0x90000000, HighHeapEnd = 0xFF000000;
 
     uint8_t* At(int address) { return m_memory->At(uint32_t(address)); }
+
+    // The last results of scale32's SSE2 build (RoutineMemo.h)
+    RoutineMemo m_scale32SseMemo;
     /// The bytes from the address that are one piece of memory, at most length.
     int InPiece(int address, int length) const { return int(ScnAddressSpace::Contiguous(uint32_t(address), length)); }
 
