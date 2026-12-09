@@ -47,13 +47,13 @@ constexpr GpuPlace GpuPlaces[] = {
 /// The GPU mode on Vulkan (PCs): only the routines a PC's GPU does faster than its CPU's vectors,
 /// measured on a Ryzen 5 6600H laptop (2026-12-09, 4 threads AVX2; Radeon 660M integrated, RTX 3050
 /// discrete, the scripts' memory in place): Sorcery Jokers' zoom (2 million pixels) 4.2-4.7 ms a call
-/// on the CPU, 3.1 on the Radeon, 5.0 on the RTX (the whole run's scale32 2.97 s -> 1.58 / 2.26);
-/// enlarge32 (2.07 million) 2.70 / 1.81 / 2.78. On the CPU however fast a GPU: scale32's MMX builds,
-/// subpixel32 (1.4 ms on the CPU, 5.5 / 8.1 on the GPUs), rotatezoom (8 times the CPU's), scale16
-/// and enlarge16 (not measured against the vectors), the sprites' compositing.
+/// on the CPU, 3.1 on the Radeon, 5.0 on the RTX (the whole run's scale32 2.97 s -> 1.58 / 2.26).
+/// On the CPU however fast a GPU: enlarge32 (Raillore's split screen, 2.07 million pixels: 2.66 ms a
+/// call on the CPU, 4.97 on the Radeon; the run's 2.30 s -> 2.79), scale32's MMX builds, subpixel32
+/// (1.4 ms on the CPU, 5.5 / 8.1 on the GPUs), rotatezoom (8 times the CPU's), scale16 and enlarge16
+/// (not measured against the vectors), the sprites' compositing.
 constexpr int64_t GpuSmallest = Never;
 constexpr GpuPlace GpuPlaces[] = {
-    {"enlarge32", 200'000},
     {"scale32 (SSE2 build)", 100'000},
 };
 #endif
