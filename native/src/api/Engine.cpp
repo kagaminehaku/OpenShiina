@@ -29,6 +29,9 @@
 #include "game/GameSetup.h"
 #include "game/SchemeDetector.h"
 #include "platform/Files.h"
+#ifdef OPENSHIINA_VULKAN
+#include "platform/VulkanAccelerator.h"
+#endif
 #include "scripting/ParallelRows.h"
 #include "scripting/ScnVm.h"
 #include "text/Text.h"
@@ -400,6 +403,10 @@ struct os_engine
     std::unique_ptr<game::GameData> Data;
     game::GameSetup Setup;
     std::unique_ptr<EngineHost> Host;
+    // The GPU mode (os_set "gpu"): taken from the interpreter, then let go, before the interpreter
+    // and its memory go
+    std::unique_ptr<scripting::IScnAccelerator> Gpu;
+    std::string GpuName;
     std::unique_ptr<ScnVm> Vm;
     std::string Error;
     // The scenario line shown last (os_set "lines"), UTF-8
@@ -411,6 +418,13 @@ struct os_engine
     std::optional<std::string> PerfPending;
     bool Failed = false;
     bool Started = false;
+
+    ~os_engine()
+    {
+        if (Vm)
+            Vm->Accelerator = nullptr;
+        Gpu.reset();
+    }
 };
 
 namespace {
@@ -751,6 +765,34 @@ int32_t os_set(os_engine* engine, const char* setting, const char* value)
         engine->Vm->OpTimes = on ? &engine->OpTimes : nullptr;
         return 1;
     }
+    if (name == "gpu" && !engine->Started)
+    {
+        // "1": the GPU mode on Vulkan (the routines a PC's GPU does faster: ScnVm.Accelerator.cpp),
+        // "0" none; os_report "gpu" says which GPU, or why none
+        engine->Vm->Accelerator = nullptr;
+        engine->Gpu.reset();
+        engine->GpuName.clear();
+        if (!on)
+            return 1;
+#ifdef OPENSHIINA_VULKAN
+        std::string error;
+        auto gpu = platform::VulkanAccelerator::Create("", -1, true, error);
+        if (!gpu)
+        {
+            engine->GpuName = "none: " + error;
+            engine->Host->Log("[gpu] " + engine->GpuName);
+            return 0;
+        }
+        engine->GpuName = gpu->Name();
+        engine->Host->Log("[gpu] " + engine->GpuName);
+        engine->Vm->Accelerator = gpu.get();
+        engine->Gpu = std::move(gpu);
+        return 1;
+#else
+        engine->GpuName = "none: this engine library was built without Vulkan";
+        return 0;
+#endif
+    }
     return 0;
 }
 
@@ -767,6 +809,8 @@ int32_t os_report(os_engine* engine, const char* what, char* buffer, int32_t siz
         text = engine->Setup.Version;
     else if (name == "line")
         text = engine->Line;
+    else if (name == "gpu")
+        text = engine->GpuName;
     else if (name == "perf")
     {
         // (made once: a call that asks for the size keeps it for the call that takes it)

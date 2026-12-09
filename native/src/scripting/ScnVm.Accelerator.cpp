@@ -24,17 +24,18 @@ namespace openshiina::scripting {
 
 namespace {
 
-constexpr int64_t GpuSmallest = 16384;
-
-/// Where each routine runs best, from GpuCheck on the Switch (2026-11-11 / 14, ms a 100,000 pixels
-/// GPU / CPU at handheld clocks): the pixels from which its GPU kernel is worth a run, or none
-/// (always the CPU). The others: GpuSmallest.
 struct GpuPlace
 {
     const char* Routine;
     int64_t From;
 };
 constexpr int64_t Never = INT64_MAX;
+#ifdef __SWITCH__
+constexpr int64_t GpuSmallest = 16384;
+
+/// Where each routine runs best, from GpuCheck on the Switch (2026-11-11 / 14, ms a 100,000 pixels
+/// GPU / CPU at handheld clocks): the pixels from which its GPU kernel is worth a run, or none
+/// (always the CPU). The others: GpuSmallest.
 constexpr GpuPlace GpuPlaces[] = {
     {"scale32", Never},                      // the MMX builds: 40.45 / 9.20
     {"rotatezoom", Never},                   // 1.27 / 0.83
@@ -42,6 +43,20 @@ constexpr GpuPlace GpuPlaces[] = {
     {"enlarge32", 200'000},                  // 0.93 / 2.23
     {"scale32 (SSE2 build)", 100'000},       // 1.12 / 3.50
 };
+#else
+/// The GPU mode on Vulkan (PCs): only the routines a PC's GPU does faster than its CPU's vectors,
+/// measured on a Ryzen 5 6600H laptop (2026-12-09, 4 threads AVX2; Radeon 660M integrated, RTX 3050
+/// discrete, the scripts' memory in place): Sorcery Jokers' zoom (2 million pixels) 4.2-4.7 ms a call
+/// on the CPU, 3.1 on the Radeon, 5.0 on the RTX (the whole run's scale32 2.97 s -> 1.58 / 2.26);
+/// enlarge32 (2.07 million) 2.70 / 1.81 / 2.78. On the CPU however fast a GPU: scale32's MMX builds,
+/// subpixel32 (1.4 ms on the CPU, 5.5 / 8.1 on the GPUs), rotatezoom (8 times the CPU's), scale16
+/// and enlarge16 (not measured against the vectors), the sprites' compositing.
+constexpr int64_t GpuSmallest = Never;
+constexpr GpuPlace GpuPlaces[] = {
+    {"enlarge32", 200'000},
+    {"scale32 (SSE2 build)", 100'000},
+};
+#endif
 
 int64_t GpuFrom(const char* routine)
 {

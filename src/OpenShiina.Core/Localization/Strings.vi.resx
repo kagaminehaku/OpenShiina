@@ -200,6 +200,9 @@
   <data name="GroupInterpreter" xml:space="preserve"><value>Trình thông dịch</value></data>
   <data name="ShowFrameRate" xml:space="preserve"><value>Hiện tốc độ khung hình</value></data>
   <data name="ShowFrameRateHelp" xml:space="preserve"><value>Số khung hình mỗi giây và khung hình chậm nhất, trên thanh tiêu đề (trên điện thoại và máy tính bảng thì hiện đè lên game).</value></data>
+  <data name="GroupGpu" xml:space="preserve"><value>Card đồ hoạ</value></data>
+  <data name="GpuMode" xml:space="preserve"><value>Chế độ GPU (Vulkan)</value></data>
+  <data name="GpuModeHelp" xml:space="preserve"><value>Các phép phóng to, thu nhỏ mà card đồ hoạ làm nhanh hơn bộ xử lý sẽ chạy trên card, ưu tiên card tích hợp. Không có driver Vulkan thì không có gì thay đổi. Có hiệu lực từ game mở tiếp theo.</value></data>
   <data name="GameController" xml:space="preserve"><value>Tay cầm chơi game</value></data>
   <data name="GameControllerHelp" xml:space="preserve"><value>Dùng joystick hoặc tay cầm đầu tiên: cần gạt để di chuyển, nút 1 để chọn, nút 2 để hủy.</value></data>
   <data name="PauseInBackground" xml:space="preserve"><value>Tạm dừng khi chạy nền</value></data>

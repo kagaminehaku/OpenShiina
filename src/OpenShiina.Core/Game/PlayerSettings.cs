@@ -98,6 +98,12 @@ public sealed class PlayerSettings
     /// <summary>Frames a second and the slowest frame: in the window's title, on phones over the game.</summary>
     public bool ShowFrameRate { get; set; } = true;
 
+    /// <summary>
+    /// The engine's GPU mode on Vulkan (os_set "gpu"): the routines a graphics card does faster than
+    /// the processor (some games' zooms) on it, an integrated one first. Nothing without a Vulkan driver.
+    /// </summary>
+    public bool GpuMode { get; set; }
+
     /// <summary>perf.log in the save folder: every second where the time went.</summary>
     public bool PerfLog { get; set; }
 
@@ -144,6 +150,14 @@ public sealed class PlayerSettings
         _ => GameController,
     };
 
+    /// <summary>The GPU mode for a game: the setting, or OPENSHIINA_GPU (0 off, anything else on).</summary>
+    public bool GpuForGame() => Environment.GetEnvironmentVariable("OPENSHIINA_GPU") switch
+    {
+        "0" => false,
+        { Length: > 0 } => true,
+        _ => GpuMode && !OperatingSystem.IsAndroid(),
+    };
+
     /// <summary>The frame rate meter: in the title, and perf.log; OPENSHIINA_PERF=0 none, =log both, else the title.</summary>
     public (bool Title, bool Log) PerfForGame() => Environment.GetEnvironmentVariable("OPENSHIINA_PERF") switch
     {
@@ -158,6 +172,11 @@ public sealed class PlayerSettings
     [
         new(SettingsPages.Graphics, Strings.GroupOnScreen, Strings.ShowFrameRate, Strings.ShowFrameRateHelp,
             s => s.ShowFrameRate, (s, on) => s.ShowFrameRate = on),
+        // (not on phones yet: the GPU mode's choices were measured on PCs)
+        .. (OperatingSystem.IsAndroid()
+            ? Array.Empty<SettingSwitch>()
+            : [new SettingSwitch(SettingsPages.Graphics, Strings.GroupGpu, Strings.GpuMode, Strings.GpuModeHelp,
+                s => s.GpuMode, (s, on) => s.GpuMode = on)]),
         new(SettingsPages.Game, Strings.GroupControls, Strings.GameController, Strings.GameControllerHelp,
             s => s.GameController, (s, on) => s.GameController = on),
         new(SettingsPages.Game, Strings.GroupInBackground,

@@ -85,7 +85,8 @@ jobs:
         with:
           msystem: UCRT64
           update: true
-          install: mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-ninja
+          # (vulkan-headers: the engine's GPU mode; Vulkan itself comes with the graphics driver)
+          install: mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-ninja mingw-w64-ucrt-x86_64-vulkan-headers
       - name: C++ engine (x64)
         shell: msys2 {0}
         run: |
@@ -145,7 +146,8 @@ jobs:
         run: dotnet new globaljson --sdk-version 10.0.100 --roll-forward latestFeature --force
       - name: C++ engine
         run: |
-          command -v ninja >/dev/null || (sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ninja-build)
+          # (libvulkan-dev: the Vulkan headers, for the engine's GPU mode; libvulkan is opened at run time)
+          sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ninja-build libvulkan-dev
           cmake -S native -B native/build-linux -G Ninja -DCMAKE_BUILD_TYPE=Release
           cmake --build native/build-linux --target openshiina_engine
       - name: Publish

@@ -6,6 +6,12 @@ What changed in each release of OpenShiina, the newest first. The downloads are 
 
 ## Unreleased
 
+- **GPU mode on the C++ engine (Windows x64, Linux)**: Settings > Graphics > GPU mode (Vulkan), off
+  by default. The zooms a PC's graphics card does faster than its processor run on it: scale32's
+  SSE2 build (Sorcery Jokers' zoom 3.1 -> 2.3 s on a Ryzen 5 6600H laptop's Radeon 660M) and
+  enlarge32; an integrated GPU is taken first, as it reads the game's memory where it is. Every
+  kernel gives the processor's bytes (checked on a Radeon 660M and an RTX 3050). engine.log says
+  which GPU was taken, or why none. Not on phones and Macs yet.
 - **Translated lines no longer cut off or broken a word a line**: games that lay a message out by
   counting its characters (centring it by that width, as The Pillagers of Raillore does) placed a
   translated one, counted wider, left of the window: its first letters were cut off, every word

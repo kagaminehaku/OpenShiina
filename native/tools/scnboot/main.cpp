@@ -59,6 +59,9 @@
 #else
 #include "platform/DibShapes.h"
 #endif
+#ifdef OPENSHIINA_VULKAN
+#include "platform/VulkanAccelerator.h"
+#endif
 #include "scripting/ParallelRows.h"
 #include "scripting/ScnVm.h"
 #include "scripting/Simd.h"
@@ -727,7 +730,36 @@ int Run(int argc, std::string* argv)
     Host host(*data, saves);
     std::string tables = Files::Combine(dataFolder, "ScnOps");
     const auto& opcodes = ScnOpcodes::ForVersion(tables, version, scheme->Name);
+#ifdef OPENSHIINA_VULKAN
+    // SCNBOOT_GPU=check (every call the GPU can take on both, compared and timed: ScnVm::GpuCheck),
+    // on (every such call on the GPU) or auto (the sizes of ScnVm.Accelerator.cpp); the kernels'
+    // SPIR-V in SCNBOOT_SHADERS, the device SCNBOOT_GPU_DEVICE (as the "[gpu] device" lines count
+    // them; default an integrated one, else a discrete one); SCNBOOT_GPU_INPLACE=0: the scripts' memory copied, never
+    // read and written in place
+    std::unique_ptr<platform::VulkanAccelerator> gpu;
+    std::string gpuMode = Env("SCNBOOT_GPU");
+    if (!gpuMode.empty() && gpuMode != "0")
+    {
+        auto devices = platform::VulkanAccelerator::Devices();
+        for (size_t i = 0; i < devices.size(); i++)
+            std::printf("[gpu] device %zu: %s\n", i, devices[i].c_str());
+        std::string error;
+        gpu = platform::VulkanAccelerator::Create(Env("SCNBOOT_SHADERS"), EnvInt("SCNBOOT_GPU_DEVICE", -1), Env("SCNBOOT_GPU_INPLACE") != "0", error);
+        if (!gpu)
+            std::printf("[gpu] none: %s\n", error.c_str());
+        else
+            std::printf("[gpu] %s, %s\n", gpu->Name().c_str(), gpuMode.c_str());
+    }
+#endif
     ScnVm vm(opcodes, host);
+#ifdef OPENSHIINA_VULKAN
+    if (gpu)
+    {
+        vm.Accelerator = gpu.get();
+        vm.GpuCheck = gpuMode == "check";
+        vm.GpuAlways = gpuMode == "on";
+    }
+#endif
     vm.Game = scheme->Name;
     vm.EngineVersion = int(std::lround(std::stod(version) * 100));
     if (auto w = Match(ini, R"((?:^|\n)WindowWidth=(\d+))"); !w.empty())
@@ -916,6 +948,18 @@ int Run(int argc, std::string* argv)
         for (size_t k = 0; k < ops.size() && k < 12; k++)
             std::printf("  op %04X: %.0f ms (%d runs)\n", ops[k].first, ops[k].second.Milliseconds, ops[k].second.Calls);
     }
+#ifdef OPENSHIINA_VULKAN
+    for (const auto& check : vm.GpuChecks)
+        std::printf("[gpu] %s\n", check.c_str());
+    for (const auto& [routine, c] : vm.GpuCheckCounts)
+        std::printf("[gpu] %s: %lld calls compared, %lld differed, %.0f pixels a call; %.3f ms on the GPU against %.3f on the CPU a call, %.2f / %.2f a 100,000 pixels\n",
+                    routine.c_str(), (long long)c.Calls, (long long)c.Differed, double(c.Pixels) / double(std::max<int64_t>(c.Calls, 1)),
+                    c.GpuMs / double(std::max<int64_t>(c.Calls, 1)), c.CpuMs / double(std::max<int64_t>(c.Calls, 1)),
+                    c.GpuMs * 100000 / double(std::max<int64_t>(c.Pixels, 1)), c.CpuMs * 100000 / double(std::max<int64_t>(c.Pixels, 1)));
+    if (gpu)
+        for (const auto& line : gpu->Report())
+            std::printf("[gpu] %s\n", line.c_str());
+#endif
     if (!pictures.empty())
         SaveScreen(vm, pictures, frame);
     std::fflush(stdout);

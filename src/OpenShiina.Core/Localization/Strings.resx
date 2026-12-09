@@ -200,6 +200,9 @@
   <data name="GroupInterpreter" xml:space="preserve"><value>Interpreter</value></data>
   <data name="ShowFrameRate" xml:space="preserve"><value>Show the frame rate</value></data>
   <data name="ShowFrameRateHelp" xml:space="preserve"><value>Frames a second and the slowest frame, in the window's title (on phones and tablets over the game).</value></data>
+  <data name="GroupGpu" xml:space="preserve"><value>Graphics card</value></data>
+  <data name="GpuMode" xml:space="preserve"><value>GPU mode (Vulkan)</value></data>
+  <data name="GpuModeHelp" xml:space="preserve"><value>The zooms a graphics card does faster than the processor are done on it, an integrated one first. Without a Vulkan driver nothing changes. From the next game started.</value></data>
   <data name="GameController" xml:space="preserve"><value>Game controller</value></data>
   <data name="GameControllerHelp" xml:space="preserve"><value>The first joystick or gamepad plays: the stick moves, button 1 decides, button 2 cancels.</value></data>
   <data name="PauseInBackground" xml:space="preserve"><value>Pause in the background</value></data>

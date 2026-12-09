@@ -162,12 +162,15 @@ OS_API void os_mix(os_engine* engine, float* samples, int32_t frames);
  *   "joypad": "1" the scripts read joystick 0 whatever RIO.INI says, "0" never, "ini" as it says.
  *   "joystick", at any time: "x,y,buttons" (X and Y from 0 to 65535, 32767 in the middle; bit 0
  *     button 1) as the player reads its game controller, anything else none.
- *   "perf" "0" / "1", at any time: the routines and opcodes are timed (os_report "perf"). */
+ *   "perf" "0" / "1", at any time: the routines and opcodes are timed (os_report "perf").
+ *   "gpu" "1" / "0": the GPU mode on Vulkan (default 0): the routines a PC's GPU does faster than
+ *     its CPU on the GPU, an integrated one first (it reads the scripts' memory where it is). 0 when
+ *     there is none (no Vulkan driver, or a library built without it): os_report "gpu" says why. */
 OS_API int32_t os_set(os_engine* engine, const char* setting, const char* value);
 
 /* A text the engine has: "error" (the last error, with where in the scripts), "game" (the game's
  * name), "engine" (its engine version, "2.47"), "line" (the message line shown last: os_set
- * "lines"), "perf" (the routines and opcodes that took the most time since the last "perf", a
+ * "lines"), "gpu" (the GPU of os_set "gpu", or "none: " and why), "perf" (the routines and opcodes that took the most time since the last "perf", a
  * line each: os_set "perf"). Copied to buffer (size bytes at most, ended by a zero); returns the text's length in
  * bytes, so a call with size 0 asks how much room it needs; -1 for a name it does not know. */
 OS_API int32_t os_report(os_engine* engine, const char* what, char* buffer, int32_t size);
