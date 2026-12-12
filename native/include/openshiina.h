@@ -156,6 +156,8 @@ OS_API void os_mix(os_engine* engine, float* samples, int32_t frames);
  *     the last one ("MAK00.TXT:28").
  *   "reload_translation", at any time: the translation's files changed (OpenShiina Tools saved
  *     them); the scenarios read from now on have the new text.
+ *   "fonts_changed", at any time: the player's fonts draw differently now (the size of a
+ *     translation's letters); the glyphs are asked of them again from the next character on.
  *   "file_cache": the bytes of the archives' decoded files kept in memory (default 64 MB).
  *   "pause_in_background" "0" / "1", at any time: the game stands still while its window is
  *     behind (WM_ACTIVATEAPP 0) even when its RIO.INI lets it go on.

@@ -497,6 +497,9 @@ public:
     /// tables and strings are read again when next needed, and the scenarios kept go, so that a
     /// scenario the scripts read from now on has the new text. The interpreter's thread.
     void ReloadTranslation();
+    /// The player's fonts changed (the size of a translation's letters, os_set "fonts_changed"):
+    /// the glyphs made so far are made again from now on.
+    void FontsChanged();
     /// A movie plays (a slot's, a graph's or the movie window's at state 3).
     bool MoviePlaying() const
     {

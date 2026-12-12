@@ -54,6 +54,7 @@ public sealed class GameSession : IDisposable
         m_window = window;
         Setup = GameSetup.Read(data);
         m_host = NativeSession.Start(this, playFrom);
+        TranslationTextSize = Setup.Settings.TextSizeFor(Data.SchemeName);
         m_thread = m_host.Thread;
         m_thread.TitleChanged += title => m_window.ShowFrameRate(title);
         m_thread.Stopped += (error, log) => m_window.Stopped(error, log);
@@ -94,6 +95,27 @@ public sealed class GameSession : IDisposable
     /// <summary>Steps run on the game's thread before frames to come: frame 0 is the next one.</summary>
     public void Schedule(params (int Frame, Action<IGameControl> Do)[] steps) => m_thread.Schedule(steps);
 
+    /// <summary>The size of a translation's letters now, in percent (PlayerSettings.TranslationTextSteps).</summary>
+    public int TranslationTextSize { get; private set; }
+
+    /// <summary>
+    /// The size of a translation's letters changed while the game plays (Aa, Alt + / -): on the
+    /// engine's thread before its next frame, the letters drawn from then on in the new size.
+    /// </summary>
+    public void SetTranslationTextSize(int percent)
+    {
+        percent = PlayerSettings.SnapTextSize(percent);
+        if (percent == TranslationTextSize)
+            return;
+        TranslationTextSize = percent;
+        var fonts = m_host.TextFonts;
+        m_thread.Schedule((0, control =>
+        {
+            fonts.TranslationScale = percent / 100f;
+            control.FontsChanged();
+        }));
+    }
+
     /// <summary>
     /// The message lines shown ("MAK00.TXT:28"), each time it changes, to <paramref name="shown"/>
     /// on the engine's thread (they are looked for only from now on).
@@ -132,6 +154,9 @@ public sealed class GameSession : IDisposable
 
         public IScnFonts? Fonts => m_fonts;
 
+        /// <summary>The game's text in the player's fonts (SkiaFonts.TranslationScale is set on the engine's thread).</summary>
+        public SkiaFonts TextFonts => m_fonts;
+
         public NativeGameThread Thread { get; private set; } = null!;
 
         private NativeSession(GameSession session) => m_session = session;
@@ -158,6 +183,8 @@ public sealed class GameSession : IDisposable
                     engine.Set("gpu", "1");
                 if (playFrom is { } from)
                     engine.Set("play_from", string.Join('\n', from.Scenarios.Prepend($"{from.File}:{from.Line}")));
+                // The reader's size for a translation's letters, this game's own or the default (Aa, Alt + / -)
+                native.m_fonts.TranslationScale = settings.TextSizeFor(session.Data.SchemeName) / 100f;
                 native.Thread = new NativeGameThread(engine, session.Input, session.Setup, session.Data.SchemeName);
                 native.m_output = PlayerPlatform.StartSound(new Mix(engine));
                 return native;

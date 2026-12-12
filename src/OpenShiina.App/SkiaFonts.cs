@@ -15,8 +15,8 @@
 // the baseline) and followed by its advance.
 //
 // The gaiji of translated scenarios (ScnGaiji) are measured and drawn with a Latin face that has
-// every Vietnamese letter (Segoe UI, Arial, ... or one the system matches), its cell the font's;
-// text without them is as before.
+// every Vietnamese letter (Segoe UI, Arial, ... or one the system matches), its cell the font's
+// scaled by TranslationScale (the reader's choice); text without them is as before.
 
 using System.Text;
 using OpenShiina.IO;
@@ -80,6 +80,31 @@ public sealed class SkiaFonts : IScnFonts, IDisposable
     /// <inheritdoc/>
     public IReadOnlyDictionary<int, string>? Gaiji { get; set; }
 
+    private float m_translationScale = 1;
+
+    /// <summary>
+    /// How large a translation's letters are drawn: 1 their cell the game font's (as before), 1.2
+    /// a fifth larger (PlayerSettings.TranslationTextSize). Set on the engine's thread; the Latin
+    /// fonts and the glyphs made with them are made again.
+    /// </summary>
+    public float TranslationScale
+    {
+        get => m_translationScale;
+        set
+        {
+            value = Math.Clamp(value, 0.5f, 2f);
+            if (value == m_translationScale)
+                return;
+            m_translationScale = value;
+            foreach (var f in m_fonts.Values.Append(m_system))
+            {
+                f.Latin?.Dispose();
+                f.Latin = null;
+                f.Glyphs.Clear();
+            }
+        }
+    }
+
     /// <summary>
     /// The bold GDI makes for a face without one, as Skia's own (SkScalerContext's fake bold): the
     /// outline stroked 1/24 of the size wide at 9 pixels, 1/32 from 36 on; 0 when the face is as
@@ -108,7 +133,8 @@ public sealed class SkiaFonts : IScnFonts, IDisposable
         var font = new SKFont(face, 1) { Edging = f.Skia.Edging, Subpixel = false, Hinting = f.Skia.Hinting };
         var unit = font.Metrics;
         float cell = Math.Max(0.01f, unit.Descent - unit.Ascent);
-        font.Size = Math.Max(1, f.Ascent + f.Descent) / cell;
+        // (TranslationScale: the reader's size for a translation's letters, 1 the cell's)
+        font.Size = Math.Max(1, f.Ascent + f.Descent) / cell * m_translationScale;
         f.LatinBold = FakeBold(font, style);
         return f.Latin = font;
     }

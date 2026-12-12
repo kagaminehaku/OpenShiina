@@ -93,6 +93,7 @@
   <data name="TouchSkip" xml:space="preserve"><value>Skip</value></data>
   <data name="TouchLog" xml:space="preserve"><value>Log</value></data>
   <data name="TouchExit" xml:space="preserve"><value>Exit</value></data>
+  <data name="TouchTextSize" xml:space="preserve"><value>Aa</value></data>
   <data name="Ok" xml:space="preserve"><value>OK</value></data>
   <data name="Yes" xml:space="preserve"><value>Yes</value></data>
   <data name="No" xml:space="preserve"><value>No</value></data>
@@ -221,6 +222,9 @@
   <data name="CheckGitHub" xml:space="preserve"><value>Look for updates and translations on GitHub</value></data>
   <data name="CheckGitHubHelp" xml:space="preserve"><value>New versions of OpenShiina, and translations of your games others share. Off: OpenShiina does not go online.</value></data>
   <data name="GroupTranslations" xml:space="preserve"><value>Translations</value></data>
+  <data name="TextSize" xml:space="preserve"><value>Translation text size</value></data>
+  <data name="TextSizeHelp" xml:space="preserve"><value>How large a translation's letters are, for the games you have not set one for. While a game plays: Aa on the side bar (phones), or Alt + and Alt − (Alt 0: back to this size). Larger sizes may not fit some games' message windows.</value></data>
+  <data name="TextSizeNotice" xml:space="preserve"><value>Translation text size: {0}%</value></data>
   <data name="TranslationUpdates" xml:space="preserve"><value>Update downloaded translations</value></data>
   <data name="TranslationUpdatesHelp" xml:space="preserve"><value>In the background, never while a game waits; a game plays the new one the next time it starts.</value></data>
   <data name="TranslationUpdatesAutomatic" xml:space="preserve"><value>Automatically</value></data>

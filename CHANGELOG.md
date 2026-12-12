@@ -6,6 +6,11 @@ What changed in each release of OpenShiina, the newest first. The downloads are 
 
 ## Unreleased
 
+- **A translation's text size** ([#7](https://github.com/kagaminehaku/OpenShiina/issues/7)):
+  100 to 140%, changed while a game plays and kept for that game: Aa on the side bar on phones
+  and tablets, Alt + / Alt − (Alt 0: the default) on a keyboard; the default for every game in
+  Settings > Game. Only a translation's letters grow (the lines are broken by their width as
+  before); the game's own Japanese text stays as it is.
 - **GPU mode on the C++ engine (Windows x64, Linux)**: Settings > Graphics > GPU mode (Vulkan), off
   by default. The zooms a PC's graphics card does faster than its processor run on it: for now
   scale32's SSE2 build (Sorcery Jokers' zoom 3.1 -> 2.3 s on a Ryzen 5 6600H laptop's Radeon 660M);

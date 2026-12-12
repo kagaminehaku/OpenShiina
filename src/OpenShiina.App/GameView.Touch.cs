@@ -16,7 +16,8 @@
 //   - Android's Back button is a right click while a game plays; on the home screen it leaves.
 // A bar of buttons on the right, over the black beside the picture when there is room, does what
 // the keyboard does in the games: Menu (right click), Auto ('A', AUTO on / off), Skip (hold to
-// skip, as Ctrl on desktop), Log (a turn of the wheel away) and Exit (as the window's X: the scripts are asked);
+// skip, as Ctrl on desktop), Log (a turn of the wheel away), Aa (the size of a translation's
+// letters: − / +, kept for the game) and Exit (as the window's X: the scripts are asked);
 // its arrow folds it away. It shows from the start where the screen is the only input
 // (PlayerPlatform.Touch), elsewhere once a finger touches the game.
 
@@ -27,6 +28,7 @@ using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
+using OpenShiina.Game;
 using OpenShiina.Scripting;
 using OpenShiina.Localization;
 
@@ -60,6 +62,10 @@ public sealed partial class GameView
     private StackPanel? m_barButtons;
     private Button? m_barFold;
     private Border? m_bar;
+    private Border? m_textSizePanel;
+    private TextBlock? m_textSizeValue;
+    private Button? m_textSizeDown, m_textSizeUp;
+    private IDisposable? m_textSizeHide;
     private IDisposable? m_keepAwake;
 
     private Control TouchBar()
@@ -107,6 +113,7 @@ public sealed partial class GameView
                 Make(Strings.TouchAuto, () => TypeKey(Avalonia.Input.Key.A)),
                 skipButton,
                 Make(Strings.TouchLog, () => Wheel(1)),
+                Make(Strings.TouchTextSize, ToggleTextSizePanel),
                 Make(Strings.TouchExit, () => AllowClose()),
             },
         };
@@ -130,6 +137,108 @@ public sealed partial class GameView
         return m_bar;
     }
 
+    private Control TextSizePanel()
+    {
+        Button StepButton(string text, Action action)
+        {
+            var button = new Button
+            {
+                Content = text, Width = 44, Height = 44, Padding = new Thickness(0), FontSize = 16,
+                HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center,
+                Background = Brushes.Transparent, Foreground = Brushes.White, Focusable = false,
+            };
+            button.Click += (_, _) => action();
+            return button;
+        }
+        m_textSizeDown = StepButton("−", () => StepTextSize(-1));
+        m_textSizeUp = StepButton("+", () => StepTextSize(+1));
+        m_textSizeValue = new TextBlock
+        {
+            Foreground = Brushes.White, FontSize = 14, MinWidth = 56,
+            TextAlignment = TextAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+        };
+        m_textSizePanel = new Border
+        {
+            Background = new SolidColorBrush(Color.FromArgb(0x90, 0x10, 0x10, 0x14)),
+            CornerRadius = new CornerRadius(10),
+            Padding = new Thickness(4),
+            Margin = new Thickness(0, 0, 8 + 64 + 8 + 4, 0),
+            HorizontalAlignment = HorizontalAlignment.Right,
+            VerticalAlignment = VerticalAlignment.Center,
+            Opacity = 0.85,
+            IsVisible = false,
+            Child = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Spacing = 2,
+                Children = { m_textSizeDown, m_textSizeValue, m_textSizeUp },
+            },
+        };
+        return m_textSizePanel;
+    }
+
+    private void ToggleTextSizePanel()
+    {
+        if (m_textSizePanel == null || m_session == null)
+            return;
+        if (m_textSizePanel.IsVisible)
+        {
+            HideTextSizePanel();
+            return;
+        }
+        ShowTextSizeValue();
+        m_textSizePanel.IsVisible = true;
+        RestartTextSizeHide();
+    }
+
+    private void HideTextSizePanel()
+    {
+        m_textSizeHide?.Dispose();
+        m_textSizeHide = null;
+        if (m_textSizePanel != null)
+            m_textSizePanel.IsVisible = false;
+    }
+
+    private void RestartTextSizeHide()
+    {
+        m_textSizeHide?.Dispose();
+        m_textSizeHide = DispatcherTimer.RunOnce(HideTextSizePanel, TimeSpan.FromSeconds(4));
+    }
+
+    private void ShowTextSizeValue()
+    {
+        if (m_session == null || m_textSizeValue == null || m_textSizeDown == null || m_textSizeUp == null)
+            return;
+        int size = m_session.TranslationTextSize;
+        m_textSizeValue.Text = $"{size}%";
+        m_textSizeDown.IsEnabled = size > PlayerSettings.TranslationTextSteps[0];
+        m_textSizeUp.IsEnabled = size < PlayerSettings.TranslationTextSteps[^1];
+    }
+
+    private void StepTextSize(int step)
+    {
+        if (StepGameTextSize(step) == null)
+            return;
+        ShowTextSizeValue();
+        RestartTextSizeHide();
+    }
+
+    /// <summary>
+    /// The size of a translation's letters a step up or down (0: the default), kept for the game
+    /// in settings.json and set in the engine; the size now, null without a game. Shared with
+    /// Alt + / - (GameView.cs, ChangeTextSize).
+    /// </summary>
+    private int? StepGameTextSize(int step)
+    {
+        if (m_session is not { } session)
+            return null;
+        var settings = PlayerSettings.Load();
+        int size = settings.StepTextSize(session.Data.SchemeName, step);
+        settings.Save();
+        session.SetTranslationTextSize(size);
+        return size;
+    }
+
     /// <summary>Hold or release Ctrl (VK_CONTROL) for hold-to-skip on touch.</summary>
     private void HoldCtrl(bool down)
     {
@@ -147,6 +256,8 @@ public sealed partial class GameView
         m_bar.IsVisible = m_session != null && (PlayerPlatform.Touch || m_touchSeen);
         m_barButtons.IsVisible = !m_barFolded;
         m_barFold.Content = m_barFolded ? "‹" : "›";
+        if (!m_bar.IsVisible || m_barFolded)
+            HideTextSizePanel();
     }
 
     /// <summary>A game started or ended: the bar, the system bars and keeping the screen on (phones and tablets).</summary>

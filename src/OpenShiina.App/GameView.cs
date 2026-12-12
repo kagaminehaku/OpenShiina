@@ -60,7 +60,7 @@ public sealed partial class GameView : UserControl, IGameWindow
         m_hasLibrary = library;
         m_library = NewLibrary();
         m_library.IsVisible = library;
-        m_layers = new Grid { Children = { m_image, m_frameRate, m_lineId, TouchBar(), m_library } };
+        m_layers = new Grid { Children = { m_image, m_frameRate, m_lineId, m_notice, TouchBar(), TextSizePanel(), m_library } };
         Content = m_layers;
 
         m_image.PointerMoved += (_, e) => Pointer(e);
@@ -171,8 +171,11 @@ public sealed partial class GameView : UserControl, IGameWindow
     {
         m_safeArea = safe;
         m_frameRate.Margin = new Thickness(4 + safe.Left, 4 + safe.Top, 4, 4);
+        m_notice.Margin = new Thickness(0, 12 + safe.Top, 0, 0);
         if (m_bar != null)
             m_bar.Margin = new Thickness(0, 0, 8 + safe.Right, 0);
+        if (m_textSizePanel != null)
+            m_textSizePanel.Margin = new Thickness(0, 0, 8 + safe.Right + 64 + 8 + 4, 0);
     }
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
@@ -233,6 +236,17 @@ public sealed partial class GameView : UserControl, IGameWindow
             e.Handled = true;
             return;
         }
+        // Alt + / Alt - / Alt 0: the size of a translation's letters, kept for this game (0: back
+        // to the default); the keys themselves do not reach the game. Not Ctrl: the games skip
+        // while it is held, so lines went by before the + came
+        if (e.KeyModifiers.HasFlag(KeyModifiers.Alt) && !e.KeyModifiers.HasFlag(KeyModifiers.Control)
+            && TextSizeStep(e.Key) is int step)
+        {
+            if (down)
+                ChangeTextSize(step);
+            e.Handled = true;
+            return;
+        }
         m_session.Input.Press(e.Key, down);
         if (VirtualKeys.From(e.Key) is var vk and not 0)
         {
@@ -241,6 +255,26 @@ public sealed partial class GameView : UserControl, IGameWindow
             m_session.PostMessage(down ? ScnMessage.KeyDown : ScnMessage.KeyUp, general != 0 ? general : vk, ScnMessage.Key(0, down, false));
         }
         e.Handled = true;
+    }
+
+    private static int? TextSizeStep(Avalonia.Input.Key key) => key switch
+    {
+        Avalonia.Input.Key.OemPlus or Avalonia.Input.Key.Add => 1,
+        Avalonia.Input.Key.OemMinus or Avalonia.Input.Key.Subtract => -1,
+        Avalonia.Input.Key.D0 or Avalonia.Input.Key.NumPad0 => 0,
+        _ => null,
+    };
+
+    /// <summary>The size of a translation's letters a step up or down (0: the default), kept for the game, shown for a moment.</summary>
+    private void ChangeTextSize(int step)
+    {
+        // (StepGameTextSize: GameView.Touch.cs, shared with the touch bar's Aa panel)
+        if (StepGameTextSize(step) is not int size)
+            return;
+        ShowNotice(string.Format(Strings.TextSizeNotice, size));
+        // the touch bar's panel, when it is open, shows the new size too
+        if (m_textSizePanel?.IsVisible == true)
+            ShowTextSizeValue();
     }
 
     /// <summary>wParam of a mouse message: MK_LBUTTON 1, MK_RBUTTON 2, MK_SHIFT 4, MK_CONTROL 8, MK_MBUTTON 0x10.</summary>
@@ -594,6 +628,25 @@ public sealed partial class GameView : UserControl, IGameWindow
         IsHitTestVisible = false, IsVisible = false,
     };
 
+    // A moment's line over the game's top middle (the size of a translation's letters changed)
+    private readonly TextBlock m_notice = new()
+    {
+        FontSize = 14, Foreground = Brushes.White, Background = new SolidColorBrush(Color.FromArgb(0xA0, 0, 0, 0)),
+        Padding = new Thickness(10, 4), Margin = new Thickness(0, 12, 0, 0),
+        HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Top,
+        IsHitTestVisible = false, IsVisible = false,
+    };
+    // (DispatcherTimer.RunOnce gives an IDisposable: disposing it stops the timer)
+    private IDisposable? m_noticeTimer;
+
+    private void ShowNotice(string text)
+    {
+        m_notice.Text = text;
+        m_notice.IsVisible = true;
+        m_noticeTimer?.Dispose();
+        m_noticeTimer = DispatcherTimer.RunOnce(() => m_notice.IsVisible = false, TimeSpan.FromSeconds(1.5));
+    }
+
     /// <summary>A message line of a scenario was shown ("MAK00.TXT:28"); OpenShiina Tools goes to it in the translation.</summary>
     public event Action<string>? LineShown;
 
@@ -703,6 +756,10 @@ public sealed partial class GameView : UserControl, IGameWindow
         m_library.Refresh();
         m_frameRate.IsVisible = false;
         m_lineId.IsVisible = false;
+        m_notice.IsVisible = false;
+        m_noticeTimer?.Dispose();
+        m_noticeTimer = null;
+        HideTextSizePanel();
         TouchSession(false);
         FullScreenChanged?.Invoke(false);
         TitleChanged?.Invoke("OpenShiina");
@@ -732,6 +789,10 @@ public sealed partial class GameView : UserControl, IGameWindow
         m_animating = false;
         m_joystickTimer?.Stop();
         m_joystickTimer = null;
+        m_textSizeHide?.Dispose();
+        m_textSizeHide = null;
+        m_noticeTimer?.Dispose();
+        m_noticeTimer = null;
         m_session?.Dispose();
         m_session = null;
         m_focused = null;

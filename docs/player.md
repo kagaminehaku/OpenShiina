@@ -63,7 +63,10 @@ pixel.
 - **Keyboard and mouse:** as in the game.
 - **Touch (Android):** a tap clicks, dragging holds the left button, two fingers moved up or down
   turn the wheel (down opens the backlog). The bar on the right has Menu (a right click, as is
-  Back), Auto, Skip, Log and Exit.
+  Back), Auto, Skip, Log, Aa and Exit.
+- **A translation's text size:** while a game plays, Aa on the side bar (phones and tablets), or
+  Alt + / Alt − (Alt 0 goes back to the default) on a keyboard; kept for each game. Only a
+  translation's letters change: the game's own Japanese text stays as it is.
 - **Game controllers:** the first joystick or gamepad works as the engine reads it: the stick (or
   the first two axes) moves, button 1 decides, button 2 cancels. The games turn it off in their
   RIO.INI (Joypad=0) but the players read it anyway; the setting "Game controller" (or
@@ -94,11 +97,12 @@ The home screen's Settings button opens their page. They are saved in `settings.
     pictures, as the original keeps it), or every refresh of the screen (smoother on a fast
     screen, but the scripts run as often: four times as much processor on a 240 Hz one).
   - Showing the frame rate (in the title; on phones over the game).
-- **Game**: the game controller, and pausing the game while another window is in front (on by
-  default; off, the game does as its RIO.INI says: most go on, sound included). When downloaded
-  translations are updated (below): automatically (the default on a desktop), on Wi-Fi only (the
-  default on phones), or when you choose. And whether the player looks on GitHub for new
-  versions and translations at all (on by default; off, it never goes online).
+- **Game**: the default size of a translation's letters (100–140%), when downloaded translations are
+  updated (below): automatically (the default on a desktop), on Wi-Fi only (the default on phones),
+  or when you choose; the game controller, and pausing the game while another window is in front (on
+  by default; off, the game does as its RIO.INI says: most go on, sound included). And whether the
+  player looks on GitHub for new versions and translations at all (on by default; off, it never goes
+  online).
 - **Storage**: the file cache, and on Android the backup of the saves (below).
 - **Debug**, for bug reports: writing `perf.log` (into the game's save folder).
 

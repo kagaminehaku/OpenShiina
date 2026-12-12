@@ -76,6 +76,9 @@ public sealed class NativeGameThread : IGameRunner, IGameControl
     /// <summary>The translation's files changed (OpenShiina Tools saved them): the scenarios read from now on have the new text.</summary>
     public void ReloadTranslation() => m_engine.Set("reload_translation", "1");
 
+    /// <summary>The player's fonts draw differently now: the engine asks them for its glyphs again (os_set "fonts_changed").</summary>
+    public void FontsChanged() => m_engine.Set("fonts_changed", "1");
+
     public void WatchLines(Action<string> shown) => m_events.Enqueue(() =>
     {
         m_lines += shown;

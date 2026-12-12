@@ -729,6 +729,11 @@ int32_t os_set(os_engine* engine, const char* setting, const char* value)
         engine->Vm->ReloadTranslation();
         return 1;
     }
+    if (name == "fonts_changed")
+    {
+        engine->Vm->FontsChanged();
+        return 1;
+    }
     if (name == "file_cache" && !engine->Started)
     {
         long long bytes = std::atoll(value);

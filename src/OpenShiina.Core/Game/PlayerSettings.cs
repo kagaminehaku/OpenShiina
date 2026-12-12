@@ -59,6 +59,15 @@ public sealed class PlayerSettings
     [JsonConverter(typeof(JsonStringEnumConverter<TranslationUpdates>))]
     public TranslationUpdates TranslationUpdates { get; set; } = OperatingSystem.IsAndroid() ? TranslationUpdates.Unmetered : TranslationUpdates.Automatic;
 
+    /// <summary>
+    /// How large a translation's letters are drawn (SkiaFonts.TranslationScale), in percent of the
+    /// size that fills the game font's cell, for the games without one of their own (TranslationTextSizes).
+    /// </summary>
+    public int TranslationTextSize { get; set; } = 100;
+
+    /// <summary>The size of a translation's letters chosen for one game while it played (Aa, Alt + / -), by the game's name.</summary>
+    public Dictionary<string, int> TranslationTextSizes { get; set; } = new();
+
     /// <summary>A release the player was told not to mention again ("0.8.9").</summary>
     public string SkippedRelease { get; set; } = "";
 
@@ -136,6 +145,34 @@ public sealed class PlayerSettings
     {
         Directory.CreateDirectory(PlayerFolders.Root);
         File.WriteAllText(SettingsFile, JsonSerializer.Serialize(this, s_json));
+    }
+
+    /// <summary>The sizes of a translation's letters to choose from, in percent.</summary>
+    public static readonly int[] TranslationTextSteps = [100, 110, 120, 130, 140];
+
+    /// <summary>A size made one of TranslationTextSteps (the nearest).</summary>
+    public static int SnapTextSize(int percent) =>
+        TranslationTextSteps.MinBy(s => Math.Abs(s - percent));
+
+    /// <summary>The size of a translation's letters for a game: its own, else the default.</summary>
+    public int TextSizeFor(string game) =>
+        SnapTextSize(TranslationTextSizes.TryGetValue(game, out int own) ? own : TranslationTextSize);
+
+    /// <summary>
+    /// The size one step up (+1) or down (-1) from the game's own (or the default), kept as the
+    /// game's; 0 goes back to the default (the game's own taken away). The size now.
+    /// </summary>
+    public int StepTextSize(string game, int step)
+    {
+        if (step == 0)
+        {
+            TranslationTextSizes.Remove(game);
+            return TextSizeFor(game);
+        }
+        int at = Array.IndexOf(TranslationTextSteps, TextSizeFor(game));
+        int next = TranslationTextSteps[Math.Clamp(at + Math.Sign(step), 0, TranslationTextSteps.Length - 1)];
+        TranslationTextSizes[game] = next;
+        return next;
     }
 
     /// <summary>

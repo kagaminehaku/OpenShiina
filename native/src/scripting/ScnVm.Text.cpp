@@ -1855,6 +1855,16 @@ void ScnVm::FillTextCell(int rec, int x, int y, int w, int h)
         WriteBytes(pixels + row * pitch + l * 3, line);
 }
 
+void ScnVm::FontsChanged()
+{
+    // The glyphs (and ascents) asked of the player's fonts so far; the text already drawn keeps
+    // its letters, the next ones come in the new size
+    m_madeGlyphs.clear();
+    m_madeAscents.clear();
+    for (auto& glyphs : m_glyphs)
+        glyphs.clear();
+}
+
 void ScnVm::DrawGlyph(int rec, int, int font, int x, int y, const openshiina::Bytes& ch, int length)
 {
     // FUN_004325A0 with antialiasing on ("_q+"): the GGO_GRAY8 glyph blended into the surface,

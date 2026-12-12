@@ -11,6 +11,9 @@ public interface IGameControl
 
     /// <summary>The translation's files changed (OpenShiina Tools saved them): the scenarios read from now on have the new text.</summary>
     void ReloadTranslation();
+
+    /// <summary>The player's fonts draw differently now (the size of a translation's letters): the glyphs are made again from the next character.</summary>
+    void FontsChanged();
 }
 
 public interface IGameRunner : IDisposable

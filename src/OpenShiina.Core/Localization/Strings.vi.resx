@@ -93,6 +93,7 @@
   <data name="TouchSkip" xml:space="preserve"><value>Skip</value></data>
   <data name="TouchLog" xml:space="preserve"><value>Log</value></data>
   <data name="TouchExit" xml:space="preserve"><value>Thoát</value></data>
+  <data name="TouchTextSize" xml:space="preserve"><value>Aa</value></data>
   <data name="Ok" xml:space="preserve"><value>OK</value></data>
   <data name="Yes" xml:space="preserve"><value>Có</value></data>
   <data name="No" xml:space="preserve"><value>Không</value></data>
@@ -221,6 +222,9 @@
   <data name="CheckGitHub" xml:space="preserve"><value>Tìm bản cập nhật và bản dịch trên GitHub</value></data>
   <data name="CheckGitHubHelp" xml:space="preserve"><value>Phiên bản mới của OpenShiina, và bản dịch game do mọi người chia sẻ. Tắt: OpenShiina không kết nối mạng.</value></data>
   <data name="GroupTranslations" xml:space="preserve"><value>Bản dịch</value></data>
+  <data name="TextSize" xml:space="preserve"><value>Cỡ chữ bản dịch</value></data>
+  <data name="TextSizeHelp" xml:space="preserve"><value>Kích cỡ chữ của bản dịch, cho những game chưa chỉnh riêng. Khi đang chơi: nút Aa ở thanh bên (điện thoại), hoặc Alt + và Alt − (Alt 0: về cỡ này). Cỡ lớn có thể không vừa khung thoại của vài game.</value></data>
+  <data name="TextSizeNotice" xml:space="preserve"><value>Cỡ chữ bản dịch: {0}%</value></data>
   <data name="TranslationUpdates" xml:space="preserve"><value>Cập nhật bản dịch đã tải</value></data>
   <data name="TranslationUpdatesHelp" xml:space="preserve"><value>Chạy nền, không bao giờ bắt game chờ; game dùng bản mới từ lần mở sau.</value></data>
   <data name="TranslationUpdatesAutomatic" xml:space="preserve"><value>Tự động</value></data>

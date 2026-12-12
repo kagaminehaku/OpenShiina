@@ -333,10 +333,19 @@ public sealed class SettingsView : UserControl
         return groups;
     }
 
-    /// <summary>When the translations downloaded from GitHub are updated (TranslationService).</summary>
+    /// <summary>The default size of a translation's letters, and when downloaded translations are updated (TranslationService).</summary>
     private List<Control> GameGroups()
     {
         var s = m_settings;
+        var size = Choice(
+            PlayerSettings.TranslationTextSteps.Select(p => (p, $"{p}%")).ToList(),
+            PlayerSettings.SnapTextSize(s.TranslationTextSize), p =>
+            {
+                var fresh = PlayerSettings.Load();
+                fresh.TranslationTextSize = p;
+                fresh.Save();
+                s.TranslationTextSize = p;
+            });
         var updates = Choice<TranslationUpdates>(
             [
                 (TranslationUpdates.Automatic, Strings.TranslationUpdatesAutomatic),
@@ -348,7 +357,12 @@ public sealed class SettingsView : UserControl
                 s.TranslationUpdates = mode;
                 s.Save();
             });
-        return [Group(Strings.GroupTranslations, Row(Strings.TranslationUpdates, Strings.TranslationUpdatesHelp, updates))];
+        return
+        [
+            Group(Strings.GroupTranslations,
+                Row(Strings.TextSize, Strings.TextSizeHelp, size),
+                Row(Strings.TranslationUpdates, Strings.TranslationUpdatesHelp, updates)),
+        ];
     }
 
     /// <summary>The memory for the archives' decoded files (FileCachePresets).</summary>
