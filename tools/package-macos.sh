@@ -63,6 +63,9 @@ EOF
 
 # Ad-hoc sign every nested dylib/executable and then the bundle itself (required on Apple Silicon)
 if command -v codesign >/dev/null 2>&1; then
-  find "$app_dir/Contents/MacOS" -type f -name '*.dylib' -exec codesign --force --sign - {} +
-  codesign --force --deep --sign - "$app_dir"
+  # The signatures the dylibs came with taken off first: .NET's libclrgc.dylib carries one that
+  # codesign will not replace ("timestamps differ by 182 seconds"); ad-hoc, no secure timestamp
+  find "$app_dir/Contents/MacOS" -type f -name '*.dylib' -exec codesign --remove-signature {} \;
+  find "$app_dir/Contents/MacOS" -type f -name '*.dylib' -exec codesign --force --timestamp=none --sign - {} +
+  codesign --force --deep --timestamp=none --sign - "$app_dir"
 fi
