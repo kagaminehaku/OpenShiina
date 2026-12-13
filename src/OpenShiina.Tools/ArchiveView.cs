@@ -172,6 +172,8 @@ public sealed class ArchiveView : UserControl
     }
 
     private string? Folder() => m_path != null ? Path.GetDirectoryName(Path.GetFullPath(m_path)) : null;
+    // The open archive's game codes its MI4 pictures the first way (Mi4Decoder.FirstCodingIn: engine 2.02)
+    private bool m_mi4FirstCoding;
 
     /// <summary>Opens an archive (or a standalone .S25) with the scheme chosen.</summary>
     public async void Open(string path)
@@ -189,6 +191,7 @@ public sealed class ArchiveView : UserControl
             {
                 m_archive = warc;
                 m_path = path;
+                m_mi4FirstCoding = Mi4Decoder.FirstCodingIn(Folder());
                 m_entries = warc.Entries;
                 m_status.Text = $"{Path.GetFileName(path)}: {warc.SchemeName}" + (found != null ? $" ({found})" : "");
                 if (found != null && scheme == null)
@@ -331,7 +334,8 @@ public sealed class ArchiveView : UserControl
         Shown shown;
         try
         {
-            shown = await Task.Run(() => Show(archive, standalone, entry));
+            bool mi4First = m_mi4FirstCoding;
+            shown = await Task.Run(() => Show(archive, standalone, entry, mi4First));
         }
         catch (Exception ex)
         {
@@ -368,7 +372,7 @@ public sealed class ArchiveView : UserControl
 
     private const int TextShown = 1 << 20;
 
-    private static Shown Show(WarcArchive? archive, List<S25Frame>? standalone, Entry entry)
+    private static Shown Show(WarcArchive? archive, List<S25Frame>? standalone, Entry entry, bool mi4FirstCoding)
     {
         if (standalone != null)
             return new Shown(standalone, null, null, null, null, null, "");
@@ -379,7 +383,7 @@ public sealed class ArchiveView : UserControl
             data = WarcOpener.OpenEntry(archive, entry);
         if (S25Decoder.IsS25(data) && S25Decoder.DecodeAllFrames(data) is { Count: > 0 } frames)
             return new Shown(frames, null, null, null, null, null, "");
-        if (Mi4Decoder.IsMi4(data) && Mi4Decoder.Decode(data) is { } mi4)
+        if (Mi4Decoder.IsMi4(data) && Mi4Decoder.Decode(data, mi4FirstCoding) is { } mi4)
             return new Shown(null, mi4, null, null, null, null, $"{mi4.Width} x {mi4.Height} (MI4)");
         if (entry.Type == "image")
         {
@@ -518,7 +522,8 @@ public sealed class ArchiveView : UserControl
     }
 
     /// <summary>The files to write for an entry (made one at a time): as it is, or converted.</summary>
-    private static IEnumerable<(string Name, byte[] Data)> FilesOf(WarcArchive? archive, List<S25Frame>? standalone, Entry entry, bool convert, S25ScriptIndex? scripts)
+    private static IEnumerable<(string Name, byte[] Data)> FilesOf(WarcArchive? archive, List<S25Frame>? standalone, Entry entry, bool convert, S25ScriptIndex? scripts,
+                                                                   bool mi4FirstCoding)
     {
         if (standalone != null)
             return [(entry.Name, PngEncoder.Encode(standalone[(int)entry.Offset].Image))];
@@ -527,7 +532,7 @@ public sealed class ArchiveView : UserControl
         byte[] data;
         lock (archive)
             data = WarcOpener.OpenEntry(archive, entry);
-        return convert ? MediaConverter.Convert(entry.Name, data, scripts) : [(entry.Name, data)];
+        return convert ? MediaConverter.Convert(entry.Name, data, scripts, mi4FirstCoding) : [(entry.Name, data)];
     }
 
     private async void ExtractOne(Entry entry)
@@ -539,7 +544,8 @@ public sealed class ArchiveView : UserControl
             bool convert = m_convert.IsChecked == true;
             var scripts = convert && m_compose.IsChecked == true && entry.Name.EndsWith(".S25", StringComparison.OrdinalIgnoreCase) ? await Scripts() : null;
             m_status.Text = "";
-            var files = await Task.Run(() => FilesOf(m_archive, m_standalone, entry, convert, scripts).Take(2).ToList());
+            bool mi4First = m_mi4FirstCoding;
+            var files = await Task.Run(() => FilesOf(m_archive, m_standalone, entry, convert, scripts, mi4First).Take(2).ToList());
             if (files.Count == 0)
                 return;
             if (files.Count > 1)
@@ -585,6 +591,7 @@ public sealed class ArchiveView : UserControl
         }
         var archive = m_archive;
         var standalone = m_standalone;
+        bool mi4First = m_mi4FirstCoding;
         SetBusy(true, entries.Count);
         int written = 0;
         var failures = new List<string>();
@@ -596,7 +603,7 @@ public sealed class ArchiveView : UserControl
                 var entry = entries[i];
                 try
                 {
-                    foreach (var (name, data) in FilesOf(archive, standalone, entry, convert, scripts))
+                    foreach (var (name, data) in FilesOf(archive, standalone, entry, convert, scripts, mi4First))
                     {
                         File.WriteAllBytes(MediaConverter.SafeOutputPath(folder, name), data);
                         written++;

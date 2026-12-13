@@ -13,7 +13,7 @@ public static class MediaConverter
     /// shows instead of its frames (<see cref="S25Composer"/>). The files are made one at a time:
     /// write each before asking for the next.
     /// </summary>
-    public static IEnumerable<(string FileName, byte[] Data)> Convert(string entryName, byte[] data, S25ScriptIndex? scripts = null)
+    public static IEnumerable<(string FileName, byte[] Data)> Convert(string entryName, byte[] data, S25ScriptIndex? scripts = null, bool mi4FirstCoding = false)
     {
         string baseName = Path.GetFileNameWithoutExtension(entryName);
         if (S25Decoder.IsS25(data))
@@ -30,7 +30,7 @@ public static class MediaConverter
         }
         else if (Mi4Decoder.IsMi4(data))
         {
-            if (Mi4Decoder.Decode(data) is { } picture)
+            if (Mi4Decoder.Decode(data, mi4FirstCoding) is { } picture)
                 return [(baseName + ".png", PngEncoder.Encode(picture))];
         }
         else if (AudioDecoder.IsOgv(data))

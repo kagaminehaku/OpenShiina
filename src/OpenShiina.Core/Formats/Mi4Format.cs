@@ -2,6 +2,8 @@
 // Ported from GARbro ArcFormats/ShiinaRio/ImageMI4.cs
 
 using System.IO;
+using System.Text.RegularExpressions;
+using OpenShiina.Game;
 
 namespace OpenShiina.Formats;
 
@@ -12,8 +14,14 @@ public class Mi4Decoder
         return data.Length >= 16 && data[0] == 'M' && data[1] == 'A' && data[2] == 'I' && data[3] == '4';
     }
 
-    /// <summary>The picture as BGR pixels, or null when the data is not MI4.</summary>
-    public static PixelImage? Decode(byte[] data)
+    /// <summary>
+    /// The picture as BGR pixels, or null when the data is not MI4. MI4 has two codings: the second
+    /// is tried first, the first when the second runs past the data or the picture. Engine 2.02
+    /// (Calendar Girl) codes with the first, which the second often reads to the end without a
+    /// fault, into noise (its FOSTER.MI4): <paramref name="firstCoding"/> tries the first first, for
+    /// the engines before 2.10 (FirstCodingIn). Every MI4 of the engines from 2.10 on is the second's.
+    /// </summary>
+    public static PixelImage? Decode(byte[] data, bool firstCoding = false)
     {
         if (!IsMi4(data)) return null;
 
@@ -27,14 +35,30 @@ public class Mi4Decoder
 
         try
         {
-            reader.Unpack(MaiVersion.Second);
+            reader.Unpack(firstCoding ? MaiVersion.First : MaiVersion.Second);
         }
         catch
         {
-            reader.Unpack(MaiVersion.First);
+            reader.Unpack(firstCoding ? MaiVersion.Second : MaiVersion.First);
         }
 
         return new PixelImage((int)width, (int)height, PixelLayout.Bgr24, reader.Data);
+    }
+
+    /// <summary>Whether the game in <paramref name="folder"/> codes its MI4 pictures the first way: its engine (RIO.INI) before 2.10.</summary>
+    public static bool FirstCodingIn(string? folder)
+    {
+        try
+        {
+            if (folder == null || GameData.EngineIni(folder) is not { } ini)
+                return false;
+            var version = Regex.Match(Encodings.cp932.GetString(File.ReadAllBytes(ini)), @"v(\d+)\.(\d+)");
+            return version.Success && int.Parse(version.Groups[1].Value) * 100 + int.Parse(version.Groups[2].Value) < 210;
+        }
+        catch (IOException)
+        {
+            return false;
+        }
     }
 
     internal enum MaiVersion
