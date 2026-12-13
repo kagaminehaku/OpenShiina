@@ -10,11 +10,15 @@
 // program renamed to <name>.old (both systems allow renaming a program that runs), the new files
 // put in its folder and the new program started; the .old is deleted at the next start. A folder
 // the player may not write in (Program Files) leaves everything as it was: the release's page opens
-// instead.
+// instead. Before the files move, every assembly the program can reach is loaded: a single-file
+// program reads an assembly it has not loaded yet from the file at its path, which by then is the
+// new release's (0.9.1.1 to 0.9.2 on Linux: "Could not load file or assembly 'System.IO.Pipes'" as
+// Process.Start began, with the new files already in place).
 
 using System.Diagnostics;
 using System.Formats.Tar;
 using System.IO.Compression;
+using System.Reflection;
 using System.Text.Json;
 using OpenShiina.Game;
 
@@ -101,9 +105,43 @@ public static class AppUpdater
             throw new InvalidDataException($"{release.PackageName} did not come whole");
         if (PlayerPlatform.InstallPackage is { } install)
             return install(package);
+        LoadEverything();
         if (OperatingSystem.IsMacOS())
             return await Task.Run(() => ReplaceMacApp(package, Path.Combine(folder, "files")), cancel);
         return await Task.Run(() => ReplaceProgram(package, Path.Combine(folder, "files")), cancel);
+    }
+
+    /// <summary>
+    /// Loads every assembly the program and Process reference, and theirs, so that nothing is read
+    /// from the program's file once the new release's has taken its path (starting the new program,
+    /// quitting). One that cannot load (another system's) is passed over.
+    /// </summary>
+    private static void LoadEverything()
+    {
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var pending = new Stack<Assembly>();
+        foreach (var root in new[] { Assembly.GetEntryAssembly(), typeof(AppUpdater).Assembly, typeof(Process).Assembly,
+                     typeof(ZipFile).Assembly, typeof(TarFile).Assembly })
+            if (root != null && seen.Add(root.GetName().Name ?? ""))
+                pending.Push(root);
+        foreach (var loaded in AppDomain.CurrentDomain.GetAssemblies())
+            if (seen.Add(loaded.GetName().Name ?? ""))
+                pending.Push(loaded);
+        while (pending.TryPop(out var assembly))
+        {
+            foreach (var name in assembly.GetReferencedAssemblies())
+            {
+                if (!seen.Add(name.Name ?? ""))
+                    continue;
+                try
+                {
+                    pending.Push(Assembly.Load(name));
+                }
+                catch (Exception e) when (e is FileNotFoundException or FileLoadException or BadImageFormatException)
+                {
+                }
+            }
+        }
     }
 
     /// <summary>
