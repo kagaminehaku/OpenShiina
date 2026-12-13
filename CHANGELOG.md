@@ -4,7 +4,7 @@ What changed in each release of OpenShiina, the newest first. The downloads are 
 [Releases](https://github.com/kagaminehaku/OpenShiina/releases) page; the state of every game is in
 [docs/compatibility.md](docs/compatibility.md).
 
-## Unreleased
+## 0.9.2 (2026-12-13)
 
 - **A translation's text size** ([#7](https://github.com/kagaminehaku/OpenShiina/issues/7)):
   100 to 140%, changed while a game plays and kept for that game: Aa on the side bar on phones
