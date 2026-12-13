@@ -4,6 +4,13 @@ What changed in each release of OpenShiina, the newest first. The downloads are 
 [Releases](https://github.com/kagaminehaku/OpenShiina/releases) page; the state of every game is in
 [docs/compatibility.md](docs/compatibility.md).
 
+## Unreleased
+
+- **Calendar Girl's logo at start**: the FOSTER logo showed as coloured noise. Engine 2.02 codes its
+  MI4 pictures the first of MI4's two ways, which the second reads to the end without a fault, into
+  noise; the engines before 2.10 now read the first way first (every MI4 of the later engines' games
+  is the second's, as before).
+
 ## 0.9.2 (2026-12-13)
 
 - **A translation's text size** ([#7](https://github.com/kagaminehaku/OpenShiina/issues/7)):

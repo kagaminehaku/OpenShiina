@@ -82,7 +82,8 @@ void ScnVm::RegisterEngine233()
         openshiina::Bytes data;
         if (!vm.ReadScriptFile(file, data))
             return 2;
-        auto picture = openshiina::formats::Mi4::Decode(data.data(), data.size());
+        // (Calendar Girl's v2.02 codes them the first way, the later engines the second)
+        auto picture = openshiina::formats::Mi4::Decode(data.data(), data.size(), vm.EngineVersion < 210);
         if (!picture)
             return 2;
         vm.m_bitmaps[slot] = Bitmap{picture->Width, picture->Height, std::move(picture->Bgr)};

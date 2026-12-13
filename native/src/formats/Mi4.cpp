@@ -272,7 +272,7 @@ bool Mi4::Is(const uint8_t* data, size_t length)
     return length >= 16 && data[0] == 'M' && data[1] == 'A' && data[2] == 'I' && data[3] == '4';
 }
 
-std::optional<Mi4Picture> Mi4::Decode(const uint8_t* data, size_t length)
+std::optional<Mi4Picture> Mi4::Decode(const uint8_t* data, size_t length, bool firstCoding)
 {
     if (!Is(data, length))
         return std::nullopt;
@@ -280,10 +280,10 @@ std::optional<Mi4Picture> Mi4::Decode(const uint8_t* data, size_t length)
     if (width == 0 || height == 0 || width > 16384 || height > 16384)
         return std::nullopt;
     Reader reader(data, length, int(width), int(height));
-    reader.Unpack(true);
+    reader.Unpack(!firstCoding);
     if (reader.Failed)
     {
-        reader.Unpack(false);
+        reader.Unpack(firstCoding);
         if (reader.Failed)
             return std::nullopt;
     }
