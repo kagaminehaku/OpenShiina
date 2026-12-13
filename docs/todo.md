@@ -55,6 +55,20 @@ The plan, its steps and what each part of the C# engine still lacks in C++: [hyb
 
 ## Translations
 
+- [ ] **A translated line cut while it types** (Raillore, Vietnamese; 2026-12-13): the engine
+  draws the whole line on a layer at once (layer 46, every letter where it belongs), and the
+  scripts show it a cell at a time, each cell a full-width character's width (about 31 pixels),
+  by the count of the line's characters. A translation's gaiji are one or two Latin letters of
+  their own width, so the cells do not fall on them: "Như" showed as "Nh ư" while it typed ("Nh"
+  is 42 pixels at x 68, the second cell ends at 99, "ư" starts at 110), and the error grows along
+  the line; the whole line shows right once it has typed. The Japanese release (every character
+  a cell) and the English one (single bytes, its own width table) are as they should be. Worse
+  at a larger translation text size, but there at 100% too for a gaiji wider than a cell ("—!").
+  Ways: find the scripts' reveal (in the typing frames: subpixel32, blank s25, 04E2, 04C4, 0276;
+  no 0064 / 0065 boxes, no 0066, not Raillore's 39A40C text width) and map its cell edges to
+  the letters' (keeps the text as it is); or lay a translation out a cell a code in such games
+  (no cut, uneven spacing). To check whether other games (the one with "Nhắc tới hẹn hò ở công
+  viên") reveal the same way.
 - [ ] A translated scene on a phone (tried on Windows only).
 - [ ] **Edit boxes** (`0960`, Iyashinbo The Motion's save comments): the players show none yet,
   so the text cannot be typed; a box over the picture taking the keyboard (and on phones the
