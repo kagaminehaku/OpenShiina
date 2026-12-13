@@ -43,5 +43,7 @@
     <RuntimeHostConfigurationOption Include="System.Threading.ThreadPool.UnfairSemaphoreSpinLimit" Value="0" />
   </ItemGroup>
 
+  <!-- The C++ engine's library next to the program: the translation tab plays the games on it -->
+  <Import Project="..\OpenShiina.Native\NativeEngine.targets" />
 
 </Project>

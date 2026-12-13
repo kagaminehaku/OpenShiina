@@ -16,6 +16,9 @@ What changed in each release of OpenShiina, the newest first. The downloads are 
   traditional Chinese release did. The engine tells the code page from the scenarios and steps and
   draws the text in it, with a Chinese face (MingLiU, SimSun, Noto Sans CJK TC / SC...); the
   window's title stays the game's name.
+- **OpenShiina Tools plays the games again**: since the C# engine went, its translation tab plays
+  them on the C++ engine, but its downloads lacked the engine's library (openshiina_engine.dll,
+  .so, .dylib) beside the program.
 - **GPU mode on the C++ engine (Windows x64, Linux)**: Settings > Graphics > GPU mode (Vulkan), off
   by default. The zooms a PC's graphics card does faster than its processor run on it: for now
   scale32's SSE2 build (Sorcery Jokers' zoom 3.1 -> 2.3 s on a Ryzen 5 6600H laptop's Radeon 660M);
