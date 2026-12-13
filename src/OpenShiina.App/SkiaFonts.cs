@@ -17,6 +17,9 @@
 // The gaiji of translated scenarios (ScnGaiji) are measured and drawn with a Latin face that has
 // every Vietnamese letter (Segoe UI, Arial, ... or one the system matches), its cell the font's
 // scaled by TranslationScale (the reader's choice); text without them is as before.
+//
+// A Chinese translation that rewrote the scenarios in Big5 or GBK (CodePage 950 / 936, played on a
+// Chinese Windows) has its text decoded in that code page, and a Chinese face stands in.
 
 using System.Text;
 using OpenShiina.IO;
@@ -40,11 +43,23 @@ public sealed class SkiaFonts : IScnFonts, IDisposable
         "MS Mincho", "ＭＳ 明朝", "IPAMincho", "TakaoMincho", "Noto Serif CJK JP", "Noto Serif JP", "Source Han Serif JP",
         "IPAexMincho", "Hiragino Mincho ProN", "Yu Mincho",
     ];
+    // Those of a Chinese translation's text, traditional (Big5) and simplified (GBK), fixed pitch first
+    private static readonly string[] s_hant =
+    [
+        "MingLiU", "細明體", "PMingLiU", "Noto Sans Mono CJK TC", "Noto Sans CJK TC", "Noto Sans TC", "Source Han Sans TC",
+        "Microsoft JhengHei", "PingFang TC", "Heiti TC",
+    ];
+    private static readonly string[] s_hans =
+    [
+        "NSimSun", "新宋体", "SimSun", "Noto Sans Mono CJK SC", "Noto Sans CJK SC", "Noto Sans SC", "Source Han Sans SC",
+        "Microsoft YaHei", "PingFang SC", "Heiti SC",
+    ];
 
     // MS Gothic's measures, in ems
     private const float StandInAscent = 0.859f, StandInAverageWidth = 0.5f;
 
-    private readonly Encoding m_sjis = Encodings.cp932;
+    private Encoding m_text = Encodings.cp932;
+    private int m_codePage = 932;
     private readonly Dictionary<int, Font> m_fonts = new();
     private readonly Dictionary<string, (SKTypeface, bool)> m_faces = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<int, SKTypeface?> m_fallbacks = new();
@@ -79,6 +94,29 @@ public sealed class SkiaFonts : IScnFonts, IDisposable
 
     /// <inheritdoc/>
     public IReadOnlyDictionary<int, string>? Gaiji { get; set; }
+
+    /// <summary>
+    /// The code page of the game's text (os_report "code_page"): 932, or 950 (Big5) / 936 (GBK) for a
+    /// Chinese translation. Its characters are decoded in it and a Chinese face stands in for the
+    /// one asked for; a translation's gaiji are Shift-JIS's alone. Set before the first font.
+    /// </summary>
+    public int CodePage
+    {
+        get => m_codePage;
+        set
+        {
+            m_codePage = value;
+            m_text = value == 932 ? Encodings.cp932 : Encoding.GetEncoding(value);
+            m_faces.Clear();
+            m_fallbacks.Clear();
+        }
+    }
+
+    // The language a face is matched for: the text's
+    private string TextLanguage => m_codePage switch { 950 => "zh-Hant", 936 => "zh-Hans", _ => "ja" };
+
+    // A translation's letters: only in Shift-JIS text (Big5 and GBK have characters at their codes)
+    private IReadOnlyDictionary<int, string>? Letters => m_codePage == 932 ? Gaiji : null;
 
     private float m_translationScale = 1;
 
@@ -322,8 +360,9 @@ public sealed class SkiaFonts : IScnFonts, IDisposable
         if (Matching(manager, name, style) is { } own && !IsMsFace(name))
             return m_faces[key] = (own, false);
         bool serif = name.Contains("明朝") || name.Contains("Mincho", StringComparison.OrdinalIgnoreCase);
-        var face = (serif ? s_mincho : s_gothic).Concat(s_gothic).Select(n => Matching(manager, n, style)).FirstOrDefault(f => f != null)
-            ?? manager.MatchCharacter(null, style, ["ja"], 'あ')
+        string[] faces = m_codePage switch { 950 => s_hant, 936 => s_hans, _ => serif ? s_mincho : s_gothic };
+        var face = faces.Concat(s_gothic).Select(n => Matching(manager, n, style)).FirstOrDefault(f => f != null)
+            ?? manager.MatchCharacter(null, style, [TextLanguage], m_codePage == 932 ? 'あ' : '中')
             ?? SKTypeface.Default;
         return m_faces[key] = (face, true);
     }
@@ -344,14 +383,14 @@ public sealed class SkiaFonts : IScnFonts, IDisposable
     private SKTypeface? FallbackFor(int ch, SKFontStyle style)
     {
         if (!m_fallbacks.TryGetValue(ch, out var face))
-            m_fallbacks[ch] = face = SKFontManager.Default.MatchCharacter(null, style, ["ja"], ch);
+            m_fallbacks[ch] = face = SKFontManager.Default.MatchCharacter(null, style, [TextLanguage], ch);
         return face;
     }
 
     private string Decode(int code)
     {
         byte[] bytes = code > 0xFF ? [(byte)(code >> 8), (byte)code] : [(byte)code];
-        return m_sjis.GetString(bytes);
+        return m_text.GetString(bytes);
     }
 
     /// <summary>The font to draw a character with, and its glyph: the font's own, or a fallback's.</summary>
@@ -375,7 +414,7 @@ public sealed class SkiaFonts : IScnFonts, IDisposable
     public (int Width, int Height) TextExtent(int font, ReadOnlySpan<byte> text)
     {
         var f = Get(font);
-        string s = ScnGaiji.Decode(m_sjis, text, Gaiji, out var gaiji);
+        string s = ScnGaiji.Decode(m_text, text, Letters, out var gaiji);
         int width = 0;
         for (int i = 0; i < s.Length; i += char.IsSurrogatePair(s, i) ? 2 : 1)
         {
@@ -409,7 +448,7 @@ public sealed class SkiaFonts : IScnFonts, IDisposable
         var f = Get(font);
         if (f.Glyphs.TryGetValue(code, out var cached))
             return cached;
-        if (Gaiji != null && Gaiji.TryGetValue(code, out var text))
+        if (Letters != null && Letters.TryGetValue(code, out var text))
         {
             // a translation's letters (none, one or two) with the Latin font
             var letters = new List<ScnGlyph>();
@@ -488,14 +527,14 @@ public sealed class SkiaFonts : IScnFonts, IDisposable
             using var face = SKFontManager.Default.MatchFamily(family);
             if (face == null || !face.IsFixedPitch || face.GetGlyph('あ') == 0 || family.StartsWith('@'))
                 continue;
-            var bytes = m_sjis.GetBytes(family);
+            var bytes = Encodings.cp932.GetBytes(family);
             faces.Add(bytes.Length > 31 ? bytes[..31] : bytes);
         }
         // Linux and Android Japanese monospace fonts (Noto Sans Mono CJK JP...) are dual-width and
         // report IsFixedPitch == false; games like Signalist Stars!! loop forever when 006F returns
         // an empty list, so fall back to the face Face() maps to a Japanese stand-in
         if (faces.Count == 0)
-            faces.Add(m_sjis.GetBytes("ＭＳ ゴシック"));
+            faces.Add(Encodings.cp932.GetBytes("ＭＳ ゴシック"));
         return faces;
     }
 

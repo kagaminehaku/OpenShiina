@@ -41,11 +41,15 @@ struct ScnGlyph
     static ScnGlyph Compose(const std::vector<ScnGlyph>& glyphs);
 };
 
-/// A platform font engine. Text is Shift-JIS (code page 932) as the scripts have it.
+/// A platform font engine. Text is in the game's code page as the scripts have it (CodePage:
+/// Shift-JIS, or a Chinese translation's Big5 / GBK).
 class IScnFonts
 {
 public:
     virtual ~IScnFonts() = default;
+
+    /// The code page of the text and character codes given (932, 950 or 936: ScnVm::CodePage).
+    int CodePage = 932;
 
     /// A new font; returns its handle, never reused, or 0 when it cannot be made.
     virtual int CreateFont(const ScnFontRequest& request) = 0;

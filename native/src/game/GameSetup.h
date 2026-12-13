@@ -22,6 +22,8 @@ public:
     int Width = 800, Height = 600;
     /// Where this game's save data goes: <saves root>/<game> (made when missing).
     std::string SaveFolder;
+    /// The code page of the game's text (GameData::TextCodePage).
+    int CodePage = 932;
 
     /// Reads the game's RIO.INI; throws InvalidDataError when it is missing or names no engine version.
     static GameSetup Read(GameData& data, const std::string& savesRoot);

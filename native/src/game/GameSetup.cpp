@@ -62,6 +62,7 @@ GameSetup GameSetup::Read(GameData& data, const std::string& savesRoot)
     setup.Height = Number(ini, "WindowHeight", 600);
     setup.SaveFolder = Files::Combine(savesRoot, FolderName(data.SchemeName()));
     Files::CreateDirectories(setup.SaveFolder);
+    setup.CodePage = data.TextCodePage();
     return setup;
 }
 
@@ -74,6 +75,7 @@ std::unique_ptr<scripting::ScnVm> GameSetup::CreateVm(scripting::IScnHost& host,
     vm->EngineVersion = int(std::lround(std::stod(Version) * 100));
     vm->ScreenWidth = Width;
     vm->ScreenHeight = Height;
+    vm->CodePage = CodePage;
     vm->LoadInBackground = true;
     if (!vm->LoadModule(0, Text::Utf8ToCp932(StartScript), true))
         throw InvalidDataError(StartScript + " is missing.");

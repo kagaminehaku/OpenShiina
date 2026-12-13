@@ -171,6 +171,10 @@ public sealed class GameSession : IDisposable
             {
                 var engine = NativeEngine.Create(EngineData(), session.Data.Folder, Path.Combine(PlayerFolders.Root, "scn"), native);
                 native.m_engine = engine;
+                // A Chinese translation's Big5 or GBK, as the engine tells it from the scenarios:
+                // the characters it gives the fonts are in it
+                if (int.TryParse(engine.Report("code_page"), out int codePage) && codePage != 932)
+                    native.m_fonts.CodePage = codePage;
                 // The translation chosen for the game (GameData.TranslationFolder): null its own, "" none
                 engine.Set("translation", session.Data.TranslationFolder switch { null => "", "" => "none", var folder => folder });
                 // The settings (Settings > Storage, Graphics, Game, Debug) as the engine takes them

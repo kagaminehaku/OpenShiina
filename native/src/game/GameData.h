@@ -65,6 +65,11 @@ public:
     /// Full path of a loose file of the game folder, or none.
     std::optional<std::string> LooseFile(const std::string& path);
 
+    /// The code page the game's text is in, told by its scenarios' bytes: 932 (Shift-JIS) for the
+    /// games as made, 950 (Big5) or 936 (GBK) for the Chinese translations that rewrote the
+    /// scenarios and were played on a Chinese Windows. Looked at once.
+    int TextCodePage();
+
 private:
     struct Candidate
     {
@@ -78,6 +83,7 @@ private:
     std::optional<std::string> ResolveListed(const std::string& path);
 
     std::string m_folder, m_schemeName;
+    std::optional<int> m_codePage;
     std::vector<std::unique_ptr<archives::WarcArchive>> m_archives;
     // Entries by their stem (folded), the stems in the order first met
     std::unordered_map<std::string, std::vector<Candidate>> m_byStem;

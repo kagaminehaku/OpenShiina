@@ -762,6 +762,11 @@ int Run(int argc, std::string* argv)
 #endif
     vm.Game = scheme->Name;
     vm.EngineVersion = int(std::lround(std::stod(version) * 100));
+    vm.CodePage = data->TextCodePage();
+    if (auto* fonts = host.Fonts())
+        fonts->CodePage = vm.CodePage;
+    if (vm.CodePage != 932)
+        std::printf("  text: code page %d\n", vm.CodePage);
     if (auto w = Match(ini, R"((?:^|\n)WindowWidth=(\d+))"); !w.empty())
         vm.ScreenWidth = std::stoi(w);
     if (auto h = Match(ini, R"((?:^|\n)WindowHeight=(\d+))"); !h.empty())

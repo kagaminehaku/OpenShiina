@@ -287,6 +287,13 @@ public:
     int EngineVersion = 247;
     /// The window size of RIO.INI (WindowWidth / WindowHeight).
     int ScreenWidth = 800, ScreenHeight = 600;
+    /// The code page of the Windows the game runs on, as its text is in it (GameData::TextCodePage):
+    /// 932 for the games as made, 950 (Big5) or 936 (GBK) for Chinese translations played on a
+    /// Chinese Windows. The executable steps its text a character at a time by the system's code
+    /// page (_mbsstr, IsDBCSLeadByte), so where a character ends follows it.
+    int CodePage = 932;
+    /// A lead byte of CodePage: Shift-JIS 81-9F and E0-FC, Big5 and GBK 81-FE.
+    bool IsLeadByte(int b) const { return CodePage == 932 ? (b >= 0x81 && b <= 0x9F) || (b >= 0xE0 && b <= 0xFC) : b >= 0x81 && b <= 0xFE; }
     /// The window's client size the scripts last asked for with 0A00 (0: the screen's): the games
     /// with a window size setting (Nukitashi 2: 960 x 540 to 1920 x 1080 for a 1600 x 900 screen)
     /// keep their surfaces and have the engine stretch the screen into a window of another size.

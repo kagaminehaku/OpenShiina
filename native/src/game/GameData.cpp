@@ -398,6 +398,52 @@ std::optional<std::string> GameData::LooseFile(const std::string& path)
     return std::nullopt;
 }
 
+int GameData::TextCodePage()
+{
+    if (m_codePage)
+        return *m_codePage;
+    // The scenarios' byte pairs (a byte from 0x80 on starts one in all three code pages): Shift-JIS
+    // has its kana and most kanji at leads 81-9F, Big5 and GBK nearly every character at A1-F7,
+    // where Shift-JIS has half-width katakana (A1-DF), rare in a script. Big5's trail bytes start
+    // at 40, GB2312's (the characters GBK's texts use) at A1
+    size_t pairs = 0, sjisLeads = 0, kanaLeads = 0, lowTrails = 0;
+    int files = 0;
+    for (const auto& name : Names(".TXT"))
+    {
+        Bytes bytes;
+        try
+        {
+            if (!Read(name, bytes, {".TXT"}))
+                continue;
+        }
+        catch (const std::exception&)
+        {
+            continue;
+        }
+        for (size_t i = 0; i + 1 < bytes.size(); i++)
+        {
+            uint8_t lead = bytes[i];
+            if (lead < 0x80)
+                continue;
+            uint8_t trail = bytes[++i];
+            pairs++;
+            if (lead <= 0x9F)
+                sjisLeads++;
+            else if (lead <= 0xDF)
+                kanaLeads++;
+            if (trail >= 0x40 && trail <= 0x7E)
+                lowTrails++;
+        }
+        if (++files >= 16 || pairs >= 20000)
+            break;
+    }
+    int page = 932;
+    if (pairs >= 200 && kanaLeads > pairs / 2 && sjisLeads < pairs / 5)
+        page = lowTrails > pairs / 10 ? 950 : 936;
+    m_codePage = page;
+    return page;
+}
+
 std::optional<std::string> GameData::ResolveListed(const std::string& path)
 {
     std::lock_guard lock(m_listingsLock);

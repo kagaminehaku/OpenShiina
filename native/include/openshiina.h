@@ -158,6 +158,8 @@ OS_API void os_mix(os_engine* engine, float* samples, int32_t frames);
  *     them); the scenarios read from now on have the new text.
  *   "fonts_changed", at any time: the player's fonts draw differently now (the size of a
  *     translation's letters); the glyphs are asked of them again from the next character on.
+ *   "code_page": "932", "950" or "936": the code page of the game's text, in place of the one its
+ *     scenarios tell (os_report "code_page").
  *   "file_cache": the bytes of the archives' decoded files kept in memory (default 64 MB).
  *   "pause_in_background" "0" / "1", at any time: the game stands still while its window is
  *     behind (WM_ACTIVATEAPP 0) even when its RIO.INI lets it go on.
@@ -171,7 +173,9 @@ OS_API void os_mix(os_engine* engine, float* samples, int32_t frames);
 OS_API int32_t os_set(os_engine* engine, const char* setting, const char* value);
 
 /* A text the engine has: "error" (the last error, with where in the scripts), "game" (the game's
- * name), "engine" (its engine version, "2.47"), "line" (the message line shown last: os_set
+ * name), "engine" (its engine version, "2.47"), "code_page" (the code page of the game's text and
+ * of the bytes given to the font callbacks: "932" Shift-JIS, "950" Big5 or "936" GBK for a Chinese
+ * translation that rewrote the scenarios), "line" (the message line shown last: os_set
  * "lines"), "gpu" (the GPU of os_set "gpu", or "none: " and why), "perf" (the routines and opcodes that took the most time since the last "perf", a
  * line each: os_set "perf"). Copied to buffer (size bytes at most, ended by a zero); returns the text's length in
  * bytes, so a call with size 0 asks how much room it needs; -1 for a name it does not know. */

@@ -193,6 +193,8 @@ public:
     uint32_t Clock = 0;
     /// Test mode (os_set "test"): no sound buffers, music never decoded.
     bool Test = false;
+    /// The code page of the game's text (GameSetup::CodePage).
+    int CodePage = 932;
 
     // The input as the player's window messages gave it
     bool Keys[256] = {};
@@ -260,7 +262,9 @@ public:
 
     void SetTitle(const std::string& title) override
     {
-        if (m_callbacks.set_title)
+        // (a Chinese translation's title is Big5 or GBK, which this library does not decode: the
+        // player keeps the game's name)
+        if (m_callbacks.set_title && CodePage == 932)
             m_callbacks.set_title(m_callbacks.user, Utf8(title).c_str());
     }
 
@@ -494,6 +498,9 @@ os_engine* os_create(int32_t version, const os_callbacks* callbacks, const char*
         engine->Setup = game::GameSetup::Read(*engine->Data, saves_root);
         engine->Host = std::make_unique<EngineHost>(*engine->Data, engine->Setup.SaveFolder, copied);
         engine->Vm = engine->Setup.CreateVm(*engine->Host, data_folder);
+        engine->Host->CodePage = engine->Setup.CodePage;
+        if (auto* fonts = engine->Host->Fonts())
+            fonts->CodePage = engine->Setup.CodePage;
         EngineHost* host = engine->Host.get();
         engine->Vm->ScriptErrorPassed = [host](const std::string& message) { host->Log("[script error passed] " + message); };
         std::lock_guard lock(s_engines);
@@ -734,6 +741,18 @@ int32_t os_set(os_engine* engine, const char* setting, const char* value)
         engine->Vm->FontsChanged();
         return 1;
     }
+    if (name == "code_page" && !engine->Started)
+    {
+        int page = std::atoi(value);
+        if (page != 932 && page != 950 && page != 936)
+            return 0;
+        engine->Setup.CodePage = page;
+        engine->Vm->CodePage = page;
+        engine->Host->CodePage = page;
+        if (auto* fonts = engine->Host->Fonts())
+            fonts->CodePage = page;
+        return 1;
+    }
     if (name == "file_cache" && !engine->Started)
     {
         long long bytes = std::atoll(value);
@@ -816,6 +835,8 @@ int32_t os_report(os_engine* engine, const char* what, char* buffer, int32_t siz
         text = engine->Line;
     else if (name == "gpu")
         text = engine->GpuName;
+    else if (name == "code_page")
+        text = std::to_string(engine->Setup.CodePage);
     else if (name == "perf")
     {
         // (made once: a call that asks for the size keeps it for the call that takes it)

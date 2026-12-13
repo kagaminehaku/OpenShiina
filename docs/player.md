@@ -58,6 +58,10 @@ measures: on Windows MS Gothic itself, elsewhere a Japanese font that is install
 instance, `fonts-noto-cjk` or `fonts-ipafont`), so text is close to the game's but not pixel for
 pixel.
 
+A game a Chinese translation rewrote in Big5 or GBK (its scenarios' bytes tell) has its text read
+and drawn in that code page, as on the Chinese Windows it was played on, with a Chinese font in
+place of MS Gothic (MingLiU or SimSun on Windows, Noto Sans CJK TC / SC elsewhere).
+
 ## Controls
 
 - **Keyboard and mouse:** as in the game.

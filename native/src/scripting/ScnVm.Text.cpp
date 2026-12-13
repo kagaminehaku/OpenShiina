@@ -110,8 +110,6 @@ const openshiina::Bytes& Zenkaku()
     return table;
 }
 
-bool IsLead(int b) { return (b >= 0x81 && b <= 0x9F) || (b >= 0xE0 && b <= 0xFC); }
-
 // 0xFB403C / 0xFA0F90 (FUN_00408EB0): for destination alpha da and source alpha sa (index da | sa
 // << 8), the source's share of the result and the result's alpha
 struct LayerTables
@@ -617,10 +615,10 @@ bool ScnVm::PrevIsComma(int rec) { return ReadByte(G(rec, RPtr) - 1) == ','; }
 
 bool ScnVm::FindIn(int haystack, const openshiina::Bytes& needle)
 {
-    // FUN_00445B72 on a code page 932 system: strstr that steps whole characters
+    // FUN_00445B72: strstr that steps whole characters of the system's code page
     int needleLength = int(std::find(needle.begin(), needle.end(), uint8_t(0)) - needle.begin());
     int last = haystack + StringLength(haystack) - needleLength;
-    for (int p = haystack; ReadByte(p) != 0 && p <= last; p += IsLead(ReadByte(p)) && ReadByte(p + 1) != 0 ? 2 : 1)
+    for (int p = haystack; ReadByte(p) != 0 && p <= last; p += IsLeadByte(ReadByte(p)) && ReadByte(p + 1) != 0 ? 2 : 1)
     {
         int q = 0;
         if (ReadByte(p) != 0)
@@ -1252,16 +1250,17 @@ int ScnVm::TakeChar(int rec)
     // mode), moves past it and returns its length in bytes
     int p = G(rec, RPtr);
     uint8_t b = ReadByte(p);
-    int length = IsLead(b) ? 2 : 1;
+    int length = IsLeadByte(b) ? 2 : 1;
     S(rec, RChar, 0);
     WriteBytes(rec + 4 * RChar, ReadBytes(p, length));
-    if (length == 1 && G(rec, RZenkaku) != 0 && (G(rec, RZenkakuSpace) != 0 || b != ' '))
+    // (the table is Shift-JIS's full-width forms: not for a Chinese translation's text)
+    if (length == 1 && CodePage == 932 && G(rec, RZenkaku) != 0 && (G(rec, RZenkakuSpace) != 0 || b != ' '))
     {
         int i = b + (G(rec, RKatakana) != 0 ? 0x100 : 0);
         WriteBytes(rec + 4 * RChar, &Zenkaku()[size_t(2 * i)], 2);
         length = 2;
     }
-    S(rec, RPtr, p + (IsLead(b) ? 2 : 1));
+    S(rec, RPtr, p + (IsLeadByte(b) ? 2 : 1));
     return length;
 }
 
@@ -1568,7 +1567,7 @@ bool ScnVm::DrawChar(int rec, int surface, bool invalidate)
         {
             int p = G(rec, RPtr);
             openshiina::Bytes following(4);
-            int n = IsLead(ReadByte(p)) ? 2 : 1;
+            int n = IsLeadByte(ReadByte(p)) ? 2 : 1;
             auto read = ReadBytes(p, n);
             std::copy(read.begin(), read.end(), following.begin());
             bool back;
@@ -2352,7 +2351,7 @@ void ScnVm::RegisterText()
     Register(0x0066, [](ScnVm& vm, ScnContext& c, const ScnInstruction& i) {
         int rec = vm.CurrentRecord(c);
         int p = vm.G(rec, RPtr);
-        int length = IsLead(vm.ReadByte(p)) ? 2 : 1;
+        int length = vm.IsLeadByte(vm.ReadByte(p)) ? 2 : 1;
         int value = length == 2 ? vm.ReadByte(p) | vm.ReadByte(p + 1) << 8 : vm.ReadByte(p);
         vm.S(rec, RPtr, p + length);
         vm.Store(c, i.Args[0], value);

@@ -37,13 +37,14 @@ bool IsLeadByte(uint8_t b) { return (b >= 0x81 && b <= 0x9F) || (b >= 0xE0 && b 
 
 constexpr uint8_t kGaijiLeads[] = {0xF0, 0xF1, 0xF2, 0xF3, 0xF4, 0xF5, 0xF6, 0xF7, 0xF8, 0xF9, 0x85, 0x86, 0xEB, 0xEC, 0xEF};
 
-std::wstring Wide(const uint8_t* text, size_t length)
+std::wstring Wide(const uint8_t* text, size_t length, int codePage)
 {
     if (length == 0)
         return {};
-    int n = MultiByteToWideChar(932, 0, reinterpret_cast<const char*>(text), int(length), nullptr, 0);
+    UINT page = UINT(codePage);
+    int n = MultiByteToWideChar(page, 0, reinterpret_cast<const char*>(text), int(length), nullptr, 0);
     std::wstring wide(size_t(n), L'\0');
-    MultiByteToWideChar(932, 0, reinterpret_cast<const char*>(text), int(length), wide.data(), n);
+    MultiByteToWideChar(page, 0, reinterpret_cast<const char*>(text), int(length), wide.data(), n);
     return wide;
 }
 
@@ -75,7 +76,7 @@ GdiFonts::~GdiFonts()
 
 int GdiFonts::CreateFont(const scripting::ScnFontRequest& r)
 {
-    std::wstring face = Wide(reinterpret_cast<const uint8_t*>(r.Face.data()), r.Face.size());
+    std::wstring face = Wide(reinterpret_cast<const uint8_t*>(r.Face.data()), r.Face.size(), CodePage);
     HFONT font = CreateFontW(r.Height, r.Width, r.Escapement, r.Orientation, r.Weight, DWORD(r.Italic), DWORD(r.Underline),
                              DWORD(r.StrikeOut), DWORD(r.CharSet), 0, 0, DWORD(r.Quality), DWORD(r.PitchAndFamily), face.c_str());
     if (!font)
@@ -130,13 +131,14 @@ std::pair<int, int> GdiFonts::TextExtent(int font, const uint8_t* text, size_t l
 {
     Select(font);
     // ScnGaiji.Decode: the text as the font engine draws it, the gaiji as the text they stand for
+    // (a translation's, in Shift-JIS text alone)
     bool hasGaiji = false;
-    if (Gaiji != nullptr && Gaiji->size() > 1)
+    if (Gaiji != nullptr && Gaiji->size() > 1 && CodePage == 932)
         for (size_t i = 0; i < length && !hasGaiji; i++)
             hasGaiji = std::find(std::begin(kGaijiLeads), std::end(kGaijiLeads), text[i]) != std::end(kGaijiLeads);
     if (!hasGaiji)
     {
-        std::wstring s = Wide(text, length);
+        std::wstring s = Wide(text, length, CodePage);
         SIZE size;
         return GetTextExtentPoint32W(HDC(m_dc), s.c_str(), int(s.size()), &size) ? std::pair(int(size.cx), int(size.cy)) : std::pair(0, 0);
     }
@@ -144,7 +146,7 @@ std::pair<int, int> GdiFonts::TextExtent(int font, const uint8_t* text, size_t l
     std::vector<bool> fromGaiji;
     size_t run = 0;
     auto flush = [&](size_t end) {
-        std::wstring part = Wide(text + run, end - run);
+        std::wstring part = Wide(text + run, end - run, CodePage);
         s += part;
         fromGaiji.insert(fromGaiji.end(), part.size(), false);
     };
@@ -213,7 +215,7 @@ scripting::ScnGlyph GdiFonts::Glyph(int font, int code)
     if (code > 0xFF)
         bytes[n++] = uint8_t(code >> 8);
     bytes[n++] = uint8_t(code);
-    std::wstring s = Wide(bytes, n);
+    std::wstring s = Wide(bytes, n, CodePage);
     return GlyphOf(s.empty() ? L'?' : s[0]);
 }
 

@@ -11,6 +11,11 @@ What changed in each release of OpenShiina, the newest first. The downloads are 
   and tablets, Alt + / Alt − (Alt 0: the default) on a keyboard; the default for every game in
   Settings > Game. Only a translation's letters grow (the lines are broken by their width as
   before); the game's own Japanese text stays as it is.
+- **Chinese translations in Big5 or GBK**: a game whose scenarios a Chinese translation rewrote
+  (played on a Chinese Windows) showed boxes and stray kanji in place of its text, as CC Hospital's
+  traditional Chinese release did. The engine tells the code page from the scenarios and steps and
+  draws the text in it, with a Chinese face (MingLiU, SimSun, Noto Sans CJK TC / SC...); the
+  window's title stays the game's name.
 - **GPU mode on the C++ engine (Windows x64, Linux)**: Settings > Graphics > GPU mode (Vulkan), off
   by default. The zooms a PC's graphics card does faster than its processor run on it: for now
   scale32's SSE2 build (Sorcery Jokers' zoom 3.1 -> 2.3 s on a Ryzen 5 6600H laptop's Radeon 660M);
