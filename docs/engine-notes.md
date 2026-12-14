@@ -1408,6 +1408,14 @@ the functions they call from the decompile. First findings:
   GDI, 2 Direct3D, 3 OpenGL): only GDI is offered (v = 1; 0 for the others, the scripts then
   fall back). `04EE x, y, w, h` / `04F0 sx, sy` give where and how big the picture is shown
   (full screen scales it): (0, 0, width, height) and 1.0f, the host does the scaling.
+- Composing only what changed (tried 2026-10-17, right but no faster, not kept): every write
+  marked the 4 KB pages it wrote; for each surface 04C4 kept the rows before and after its last
+  composition and drew again only the rows of entries that changed and of the surface that
+  changed. The surfaces drawn into are written over before nearly every 04C4 (Bitch Nee-chan
+  copies surface 3 into surface 0 with 04E2, then composes over it), so comparing and copying the
+  kept rows cost as much as drawing them (Sorcery Jokers 9.6-10.0 -> 14.1-14.8 s). Only putting
+  off such a copy for the rows the next composition draws over would pay. 04C4 takes 0.83 ms a
+  frame on a PC and 3.1 on an Xperia 5 II in Chuuni Hime no Teikoku (2564 x 1441, 2026-12-14).
 - The x86 interpreter does cmc / stc / clc.
 
 ### Movies (ScnVm, 2026-10-06)
