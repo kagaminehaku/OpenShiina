@@ -1873,6 +1873,34 @@ the functions they call from the decompile. First findings:
   i7-10750H 1.12 ns a pixel with vectors, 1.97 without) and keeps the faster; perf.log gives
   the runtime, its vectors and that choice. Bitch Nee-chan's title, 6,000 frames: the same
   pictures, 04C4 4.6 -> 4.4 s.
+- C++ engine measurements on an Xperia 5 II (Snapdragon 865: 1 Prime + 3 Big Cortex-A77, 4 Little
+  Cortex-A55; 2026-12-14):
+  - **Re:Rem Plus held kiss zoom** (`REM00_00.TXT:492`, 900 frames, 792 calls): `enlarge32` took
+    56.4% of CPU cycles (plus part of 14.5% `__memcpy`). Working in place on contiguous script
+    memory, dropping the 16-bit row buffer (vertical mix narrows cleanly to bytes; single-source
+    rows skip it), gathering pixels in registers, reusing consecutive identical `WholeSingle` rows
+    and packing adjacent middle-column weights on arm64 NEON brought `enlarge32` from 1.44 -> 0.47
+    ms a call on a PC (SSE2 1.69 -> 0.55, 1 thread 3.85 -> 0.84; engine frame 2.34 -> 1.46 ms) and
+    9.15 -> 5.31 ms on the phone (engine frame 12.9 -> 9.4 ms).
+  - **`00C9` / `WarcOpener::OpenEntry` stage times** (`readbench`, ms per unpacked MB): on Chuuni
+    Hime's 49 `_L.s25` backgrounds (501 MB, all `YPK` zlib), the phone spends 5.88 ms/MB unpacking
+    (`tinfl_decompress` in `third_party/miniz`, against 5.03 on a PC), 2.72 ms/MB reading through
+    `/sdcard` FUSE on the first pass (0.31 cached; 0.51 / 0.25 on a PC) and 0.005 ms/MB decrypting.
+    Ero-On! (712 MB) and Re:Rem Plus (1,439 MB) show the same split (unpack 4.96-5.46, read
+    0.87-2.02, decrypt <= 0.02 ms/MB); `KI_04`'s `op 00C9` (54 calls) is 1.71 s with `SCNBOOT_AHEAD=0`
+    and 1.68 s with read-ahead on (1.17 / 1.25 s on a PC).
+  - **`blur32` on arm64 and thread scaling** (Chuuni Hime `KI_04.TXT`, 46 calls of 2,564 x 1,441,
+    `rx=ry=6`): before the arm64 NEON kernels, `blur32` took 30.9 ms a call at 1 thread (`wall` 22.0
+    s), 90.9 at 2 threads (58.8 s), 68.7 at 4 threads (default, 50.4 s) and 53.4 at 8 threads (48.2
+    s): 1 thread stays on the big Cortex-A77 core while worker threads land on the little Cortex-A55
+    cores and hold up the barrier. The row/column split was 52.8% / 47.2% at 4 threads (41.2% /
+    58.8% at 1 thread). Four-row ringless NEON rows (16-byte interior loads/stores) and 32-byte
+    register-resident column strips with `uint16_t` `s2`/`s3` (for `r <= 255`) brought `blur32` from
+    69.1 -> 53.9 ms a call at 4 threads and 30.8 -> 19.5 ms at 1 thread (PC unchanged: 6.13 -> 6.07).
+  - **SCN interpreter share** (`simpleperf`, no `SCNBOOT_PROFILE`): decode, dispatch, operand
+    reads/writes and named-variable lookup take 5.5-5.6% of samples on `KI_04.TXT` and 10.1-10.7% on
+    `REM00_00.TXT:1` (at most 7.2% / 13.0% including `Bytes`, `CommitParts` and `SjisFind`);
+    `ScnVm::m_handlers` is already a flat 65,536-entry array.
 - CoreCLR on Android (2026-10-12, OpenShiina.Android.csproj): the app runs on CoreCLR
   (UseMonoRuntime false, arm64 and x64) instead of Mono ahead of time with LLVM
   (`-p:OpenShiinaMono=true`, which built 32-bit ARM too until 2026-10-13). A phone's perf.log on Mono gave its

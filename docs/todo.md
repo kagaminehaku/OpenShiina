@@ -9,18 +9,30 @@ README).
 On a PC the heaviest scene measured takes 2-3% of the machine at 60 frames a second. What is left
 is mostly for slow phones, and should follow what their perf.log shows.
 
-- [ ] **Re:Rem Plus's held kiss zoom** is still two to three times the original (3.1-3.3% of the
-  machine against 1.0%; engine-notes.md section 7): half the frame (2.4 ms), half showing it.
-- [ ] **blur32 on arm64**: 72.2 -> 68.5 ms a call on an Xperia 5 II against 18.2 -> 6.3 on a PC
-  (Chuuni Hime no Teikoku's `KI_04.TXT`, 2,564 x 1,441), still mostly bound by its horizontal
-  running sums on arm64.
+- [ ] **Re:Rem Plus's held kiss zoom** (`REM00_00.TXT:492`, 900 frames, C++ engine, 2026-12-14):
+  enlarge32 went 1.44 -> 0.47 ms a call on a PC (engine frame 2.34 -> 1.46 ms) and 9.15 -> 5.31 ms
+  on an Xperia 5 II (12.9 -> 9.4 ms a frame); what remains on a PC is mostly showing the frame in
+  the player (C#).
+- [ ] **blur32 on arm64** (Chuuni Hime no Teikoku's `KI_04.TXT`, 2,564 x 1,441, 2026-12-14): 69.1 ->
+  53.9 ms a call on an Xperia 5 II at 4 threads (30.8 -> 19.5 at 1 thread; 6.1 ms on a PC). On
+  big.LITTLE phones, ParallelRows' 4 threads run slower than 1 thread (53.9 against 19.5 ms, whole
+  scene 48.6 against 20.4 s) because worker threads land on the little cores; changing ReadMaxParts
+  affects every routine and is left for a pass of its own.
 - [ ] **04C4 / 04C5 with AVX2** (left as it is: under 0.1 ms a run): on Sorcery Jokers' opening
   (4,000 frames, 2026-12-14) AVX2 is slower than the plain loops on a PC: 04C4 79 ms against 57
   (3,030 runs), 04C5 2,558 ms against 2,297 (2,966 runs); at 2,200 frames it was still faster
   (04C4 54 against 62). Worth a look only if a slow machine shows it in perf.log.
-- [ ] **`00C9` on phones**: the first read of a large picture takes 7 ms a MB (2.4 on a PC);
-  see whether decrypting or unpacking takes it.
-- [ ] **The SCN interpreter**: profile the dispatch (SCNBOOT_PROFILE) on a busy scene.
+- [ ] **`00C9` on phones** (measured 2026-12-14 with `readbench` and simpleperf on an Xperia 5 II):
+  Chuuni Hime's 49 `_L.s25` backgrounds (501 MB) take 8.6 ms/MB first pass (5.8 cached; 5.5 / 5.3 on
+  a PC): 5.9 ms/MB (68%) is `tinfl_decompress` (`YPK` zlib in `third_party/miniz`), 2.7 ms/MB (32%)
+  is first-read `/sdcard` FUSE I/O (0.31 cached), and decrypt is 0.005 ms/MB (0.07%). Ero-On! and
+  Re:Rem Plus show the same split (decrypt <= 0.02 ms/MB): nothing left in the engine's own archive
+  code.
+- [ ] **The SCN interpreter** (measured 2026-12-14 with simpleperf on an Xperia 5 II, no
+  `SCNBOOT_PROFILE`): decode, dispatch, operand reads/writes and named-variable lookup take 5.5-5.6%
+  of samples on Chuuni Hime `KI_04.TXT` and 10.1-10.7% on Re:Rem Plus `REM00_00.TXT:1`
+  (`ScnVm::m_handlers` is already a flat array); pixel routines, `memcpy` and zlib take the rest.
+  Nothing worth reworking unless a scene is bound by it.
 
 ## One engine: the C++ core under every player
 

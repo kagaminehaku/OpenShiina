@@ -6,6 +6,11 @@ What changed in each release of OpenShiina, the newest first. The downloads are 
 
 ## Unreleased
 
+- **Faster enlarge32 zooms**: Re:Rem Plus's held kiss zoom (`REM00_00.TXT:492`, 792 calls) runs
+  1.44 -> 0.47 ms a call on a PC (SSE2 1.69 -> 0.55, 1 thread 3.85 -> 0.84; engine frame 2.34 ->
+  1.46 ms) and 9.15 -> 5.31 ms on an Xperia 5 II.
+- **Faster blur32 on arm64**: Chuuni Hime no Teikoku (`KI_04.TXT`, 2,564 x 1,441) runs 69.1 -> 53.9
+  ms a call on an Xperia 5 II at 4 threads (30.8 -> 19.5 at 1 thread).
 - **Faster pixel effects on PCs and phones**: blur32 (Chuuni Hime no Teikoku: 18.2 -> 6.3 ms a call
   on a PC, 72.2 -> 68.5 on an Xperia 5 II), rule wipe (Yoyogi Hitozuma Senmon Gakuin: 3.81 -> 0.13
   ms on a PC, 5.31 -> 1.00 on a phone), scale16 (Ero-On!: 5.41 -> 4.28 ms on a PC, 8.12 -> 6.87 on
