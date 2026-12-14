@@ -3,6 +3,7 @@
 // them against the plain loop.
 #pragma once
 
+#include <algorithm>
 #include <cstdint>
 
 #include "scripting/Simd.h"
@@ -114,5 +115,31 @@ void Blur32Columns(Simd::Level level, uint8_t* const* rows, int lanes, int h, in
 /// low, high, start and the alternating quotient pair (q0 for even bytes, q1 for odd).
 void RuleWipe(Simd::Level level, uint8_t* out, const uint8_t* a, const uint8_t* b, const uint8_t* mask, int bytes, int16_t low, int16_t high,
               uint16_t start, uint16_t q0, uint16_t q1);
+
+/// One kind of source row of a scale16 destination row (ScnVm.Scale16.cpp): either a single row of
+/// bytes (Bytes non-null) or the 16-bit wrapping sums and byte-AND of multiple whole source rows
+/// (Sums and And non-null).
+struct Scale16Source
+{
+    const uint8_t* Bytes;
+    const uint16_t* Sums;
+    const uint8_t* And;
+    uint32_t Wy;
+    uint16_t WholeWeight;
+};
+
+/// scale16's pmaddwd of two weights as [w, w] dwords, >>> 8, packssdw: the weight of one source pixel.
+inline uint32_t Scale16Weight(uint32_t a, uint32_t b)
+{
+    int sum = int16_t(a & 0xFFFF) * int16_t(b & 0xFFFF) + int16_t(a >> 16) * int16_t(b >> 16);
+    return std::min(uint32_t(sum) >> 8, 0x7FFFu);
+}
+
+/// scale16's destination row of nc pixels (ScnVm.Scale16.cpp): shape has 4 ints per column
+/// (f, a, b, flags), colFirst and colLast hold each column's partial weights (0 when absent), and
+/// sources[0..count-1] hold the active source row kinds. Sets byte 3 to 0xFF when every counted
+/// source pixel has byte 3 == 0xFF.
+void Scale16Row(Simd::Level level, uint8_t* out, int nc, const int* shape, const uint32_t* colFirst, const uint32_t* colLast,
+                const Scale16Source* sources, int count);
 
 } // namespace openshiina::scripting::VectorRows

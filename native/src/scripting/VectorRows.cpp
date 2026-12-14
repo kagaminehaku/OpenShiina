@@ -1758,6 +1758,318 @@ void RuleWipeRun(Simd::Level level, uint8_t* out, const uint8_t* a, const uint8_
         RuleWipePlain(out + done, a + done, b + done, mask + done, bytes - done, low, high, start, q0, q1);
 }
 
+void Scale16RowPlain(uint8_t* out, int from, int to, const int* shape, const uint32_t* colFirst, const uint32_t* colLast,
+                     const Scale16Source* sources, int count)
+{
+    for (int c = from; c < to; c++)
+    {
+        int f = shape[4 * c], a = shape[4 * c + 1], b = shape[4 * c + 2], flags = shape[4 * c + 3];
+        uint32_t cf = colFirst[c], cl = colLast[c];
+        int a0 = 0, a1 = 0, a2 = 0, a3 = 0;
+        bool notOpaque = false;
+        for (int k = 0; k < count; k++)
+        {
+            const Scale16Source& s = sources[k];
+            if (s.Bytes != nullptr)
+            {
+                const uint8_t* src = s.Bytes;
+                if ((flags & 0x80) != 0)
+                {
+                    int w = int(Scale16Weight(cf, s.Wy)), i = f * 4;
+                    a0 += src[i] * w;
+                    a1 += src[i + 1] * w;
+                    a2 += src[i + 2] * w;
+                    a3 += src[i + 3] * w;
+                    notOpaque |= src[i + 3] != 0xFF;
+                }
+                if (b > a)
+                {
+                    int s0 = 0, s1 = 0, s2 = 0, s3 = 0;
+                    for (int x = a, i = a * 4; x < b; x++, i += 4)
+                    {
+                        s0 += src[i];
+                        s1 += src[i + 1];
+                        s2 += src[i + 2];
+                        s3 += src[i + 3];
+                        notOpaque |= src[i + 3] != 0xFF;
+                    }
+                    int w = int(s.WholeWeight);
+                    a0 += s0 * w;
+                    a1 += s1 * w;
+                    a2 += s2 * w;
+                    a3 += s3 * w;
+                }
+                if ((flags & 0x40) != 0)
+                {
+                    int w = int(Scale16Weight(cl, s.Wy)), i = b * 4;
+                    a0 += src[i] * w;
+                    a1 += src[i + 1] * w;
+                    a2 += src[i + 2] * w;
+                    a3 += src[i + 3] * w;
+                    notOpaque |= src[i + 3] != 0xFF;
+                }
+            }
+            else
+            {
+                const uint16_t* sum = s.Sums;
+                const uint8_t* and_ = s.And;
+                if ((flags & 0x80) != 0)
+                {
+                    int w = int(Scale16Weight(cf, s.Wy)), i = f * 4;
+                    a0 += sum[i] * w;
+                    a1 += sum[i + 1] * w;
+                    a2 += sum[i + 2] * w;
+                    a3 += sum[i + 3] * w;
+                    notOpaque |= and_[i + 3] != 0xFF;
+                }
+                if (b > a)
+                {
+                    int s0 = 0, s1 = 0, s2 = 0, s3 = 0;
+                    for (int x = a, i = a * 4; x < b; x++, i += 4)
+                    {
+                        s0 += sum[i];
+                        s1 += sum[i + 1];
+                        s2 += sum[i + 2];
+                        s3 += sum[i + 3];
+                        notOpaque |= and_[i + 3] != 0xFF;
+                    }
+                    int w = int(s.WholeWeight);
+                    a0 += s0 * w;
+                    a1 += s1 * w;
+                    a2 += s2 * w;
+                    a3 += s3 * w;
+                }
+                if ((flags & 0x40) != 0)
+                {
+                    int w = int(Scale16Weight(cl, s.Wy)), i = b * 4;
+                    a0 += sum[i] * w;
+                    a1 += sum[i + 1] * w;
+                    a2 += sum[i + 2] * w;
+                    a3 += sum[i + 3] * w;
+                    notOpaque |= and_[i + 3] != 0xFF;
+                }
+            }
+            a0 &= 0xFFFF;
+            a1 &= 0xFFFF;
+            a2 &= 0xFFFF;
+            a3 &= 0xFFFF;
+        }
+        int o = c * 4;
+        out[o] = uint8_t(a0 >> 8);
+        out[o + 1] = uint8_t(a1 >> 8);
+        out[o + 2] = uint8_t(a2 >> 8);
+        out[o + 3] = notOpaque ? uint8_t(a3 >> 8) : uint8_t(0xFF);
+    }
+}
+
+#ifdef OPENSHIINA_VECTORS
+
+/// scale16 one destination column a step in native 128-bit (SSE2 / NEON) or 256-bit (AVX2) 16-bit
+/// vectors: packs the column's partial first and last pixels into one 128-bit multiply-add and sums
+/// whole pixels 2 at a time (SSE2 / NEON) or 4 at a time (AVX2), tracking opaqueness alongside.
+template <int L>
+[[gnu::always_inline]] inline int Scale16RowVectors(uint8_t* out, int nc, const int* shape, const uint32_t* colFirst, const uint32_t* colLast,
+                                                    const Scale16Source* sources, int count)
+{
+    using U16x8 = Simd::Lanes<16>::U16;
+    using U64x2 = Simd::Lanes<16>::U64;
+    using B8 = Simd::Lanes<16>::Half;
+    using U16W = typename Simd::Lanes<L>::U16;
+    using HalfW = typename Simd::Lanes<L>::Half;
+    constexpr uint64_t Spread = 0x0001000100010001ull;
+    // Fast path for Scale16Weight when every weight fits in low 15 bits and product >> 8 < 0x8000
+    uint32_t maxColW = 0;
+    for (int c = 0; c < nc; c++)
+    {
+        if (colFirst[c] > maxColW)
+            maxColW = colFirst[c];
+        if (colLast[c] > maxColW)
+            maxColW = colLast[c];
+    }
+    bool simpleRow[3] = {};
+    for (int k = 0; k < count; k++)
+        simpleRow[k] = maxColW <= 0x7FFFu && sources[k].Wy <= 0x7FFFu && uint64_t(maxColW) * sources[k].Wy < (uint64_t(0x8000) << 8);
+
+    for (int c = 0; c < nc; c++)
+    {
+        const int* sj = shape + 4 * c;
+        int f = sj[0], a = sj[1], b = sj[2], flags = sj[3];
+        bool hasFirst = (flags & 0x80) != 0, hasLast = (flags & 0x40) != 0;
+        uint32_t cf = colFirst[c], cl = colLast[c];
+        U16x8 acc = {};
+        uint8_t opa = 0xFF;
+        for (int k = 0; k < count; k++)
+        {
+            const Scale16Source& srcKind = sources[k];
+            uint32_t wy = srcKind.Wy;
+            uint16_t wWhole = srcKind.WholeWeight;
+            bool simple = simpleRow[k];
+            uint64_t wf = hasFirst ? (simple ? ((cf * wy) >> 8) : Scale16Weight(cf, wy)) * Spread : 0;
+            uint64_t wl = hasLast ? (simple ? ((cl * wy) >> 8) : Scale16Weight(cl, wy)) * Spread : 0;
+            if (srcKind.Bytes != nullptr)
+            {
+                const uint8_t* src = srcKind.Bytes;
+                uint32_t pf = 0, pl = 0;
+                if (hasFirst)
+                {
+                    std::memcpy(&pf, src + 4 * f, 4);
+                    opa &= uint8_t(pf >> 24);
+                }
+                if (hasLast)
+                {
+                    std::memcpy(&pl, src + 4 * b, 4);
+                    opa &= uint8_t(pl >> 24);
+                }
+                if (hasFirst || hasLast)
+                {
+                    uint64_t fl64 = uint64_t(pf) | (uint64_t(pl) << 32);
+                    B8 fl8;
+                    std::memcpy(&fl8, &fl64, 8);
+                    U16x8 fl = __builtin_convertvector(fl8, U16x8);
+                    acc += fl * (U16x8)U64x2{wf, wl};
+                }
+                if (b > a)
+                {
+                    U16x8 wsum = {};
+                    int x = a;
+                    if constexpr (L == 32)
+                    {
+                        if (x + 4 <= b)
+                        {
+                            U16W wsum32 = {};
+                            for (; x + 4 <= b; x += 4)
+                            {
+                                HalfW four;
+                                std::memcpy(&four, src + 4 * x, 16);
+                                wsum32 += __builtin_convertvector(four, U16W);
+                                opa &= src[4 * x + 3] & src[4 * x + 7] & src[4 * x + 11] & src[4 * x + 15];
+                            }
+                            uint16_t tmp[16];
+                            std::memcpy(tmp, &wsum32, 32);
+                            U16x8 lo, hi;
+                            std::memcpy(&lo, tmp, 16);
+                            std::memcpy(&hi, tmp + 8, 16);
+                            wsum += lo + hi;
+                        }
+                    }
+                    for (; x + 2 <= b; x += 2)
+                    {
+                        B8 two;
+                        std::memcpy(&two, src + 4 * x, 8);
+                        wsum += __builtin_convertvector(two, U16x8);
+                        opa &= src[4 * x + 3] & src[4 * x + 7];
+                    }
+                    if (x < b)
+                    {
+                        uint32_t tail;
+                        std::memcpy(&tail, src + 4 * x, 4);
+                        opa &= uint8_t(tail >> 24);
+                        uint64_t t64 = tail;
+                        B8 t8;
+                        std::memcpy(&t8, &t64, 8);
+                        wsum += __builtin_convertvector(t8, U16x8);
+                    }
+                    acc += wsum * wWhole;
+                }
+            }
+            else
+            {
+                const uint16_t* sum = srcKind.Sums;
+                const uint8_t* and_ = srcKind.And;
+                uint64_t pf = 0, pl = 0;
+                if (hasFirst)
+                {
+                    std::memcpy(&pf, sum + 4 * f, 8);
+                    opa &= and_[4 * f + 3];
+                }
+                if (hasLast)
+                {
+                    std::memcpy(&pl, sum + 4 * b, 8);
+                    opa &= and_[4 * b + 3];
+                }
+                if (hasFirst || hasLast)
+                    acc += (U16x8)U64x2{pf, pl} * (U16x8)U64x2{wf, wl};
+                if (b > a)
+                {
+                    U16x8 wsum = {};
+                    int x = a;
+                    if constexpr (L == 32)
+                    {
+                        if (x + 4 <= b)
+                        {
+                            U16W wsum32 = {};
+                            for (; x + 4 <= b; x += 4)
+                            {
+                                U16W four;
+                                std::memcpy(&four, sum + 4 * x, 32);
+                                wsum32 += four;
+                                opa &= and_[4 * x + 3] & and_[4 * x + 7] & and_[4 * x + 11] & and_[4 * x + 15];
+                            }
+                            uint16_t tmp[16];
+                            std::memcpy(tmp, &wsum32, 32);
+                            U16x8 lo, hi;
+                            std::memcpy(&lo, tmp, 16);
+                            std::memcpy(&hi, tmp + 8, 16);
+                            wsum += lo + hi;
+                        }
+                    }
+                    for (; x + 2 <= b; x += 2)
+                    {
+                        U16x8 two;
+                        std::memcpy(&two, sum + 4 * x, 16);
+                        wsum += two;
+                        opa &= and_[4 * x + 3] & and_[4 * x + 7];
+                    }
+                    if (x < b)
+                    {
+                        uint64_t tail;
+                        std::memcpy(&tail, sum + 4 * x, 8);
+                        opa &= and_[4 * x + 3];
+                        wsum += (U16x8)U64x2{tail, 0};
+                    }
+                    acc += wsum * wWhole;
+                }
+            }
+        }
+        uint16_t lanes[8];
+        std::memcpy(lanes, &acc, 16);
+        int o = c * 4;
+        out[o] = uint8_t(uint16_t(lanes[0] + lanes[4]) >> 8);
+        out[o + 1] = uint8_t(uint16_t(lanes[1] + lanes[5]) >> 8);
+        out[o + 2] = uint8_t(uint16_t(lanes[2] + lanes[6]) >> 8);
+        out[o + 3] = opa == 0xFF ? uint8_t(0xFF) : uint8_t(uint16_t(lanes[3] + lanes[7]) >> 8);
+    }
+    return nc;
+}
+
+#ifdef OPENSHIINA_AVX2
+[[gnu::target("avx2")]] int Scale16RowAvx2(uint8_t* out, int nc, const int* shape, const uint32_t* colFirst, const uint32_t* colLast,
+                                           const Scale16Source* sources, int count)
+{
+    return Scale16RowVectors<32>(out, nc, shape, colFirst, colLast, sources, count);
+}
+#endif
+
+#endif
+
+void Scale16RowRun(Simd::Level level, uint8_t* out, int nc, const int* shape, const uint32_t* colFirst, const uint32_t* colLast,
+                   const Scale16Source* sources, int count)
+{
+    int done = 0;
+#ifdef OPENSHIINA_AVX2
+    if (level == Simd::Level::Avx2)
+        done = Scale16RowAvx2(out, nc, shape, colFirst, colLast, sources, count);
+    else
+#endif
+#ifdef OPENSHIINA_VECTORS
+        if (level != Simd::Level::Plain)
+        done = Scale16RowVectors<16>(out, nc, shape, colFirst, colLast, sources, count);
+#endif
+    (void)level;
+    if (done < nc)
+        Scale16RowPlain(out, done, nc, shape, colFirst, colLast, sources, count);
+}
+
 } // namespace
 
 void Blur32Rows(Simd::Level level, const uint8_t* const* srcs, uint8_t* const* dsts, int rows, int n, int r)
@@ -1838,6 +2150,24 @@ void RuleWipe(Simd::Level level, uint8_t* out, const uint8_t* a, const uint8_t* 
         if (std::memcmp(plain.data(), out, plain.size()) != 0)
         {
             Differs("rule wipe", level, bytes);
+            std::memcpy(out, plain.data(), plain.size());
+        }
+    }
+}
+
+void Scale16Row(Simd::Level level, uint8_t* out, int nc, const int* shape, const uint32_t* colFirst, const uint32_t* colLast,
+                const Scale16Source* sources, int count)
+{
+    if (nc <= 0)
+        return;
+    Scale16RowRun(level, out, nc, shape, colFirst, colLast, sources, count);
+    if (Verify() && level != Simd::Level::Plain)
+    {
+        std::vector<uint8_t> plain(size_t(nc) * 4);
+        Scale16RowPlain(plain.data(), 0, nc, shape, colFirst, colLast, sources, count);
+        if (std::memcmp(plain.data(), out, plain.size()) != 0)
+        {
+            Differs("scale16 row", level, nc * 4);
             std::memcpy(out, plain.data(), plain.size());
         }
     }

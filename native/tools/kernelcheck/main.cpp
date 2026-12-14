@@ -174,9 +174,9 @@ int main(int argc, char** argv)
                     x = b;
                 }
                 int width = x + 1;
-                // weights: the tables' (0-2047, 0 where the column has no such pixel) or any words
-                bool any = run % 4 == 0;
-                auto weight = [any]() { return uint16_t(any ? Next() : Next() % 2048); };
+                // weights: scale32's (0-2047), scale16's (0-32767) or any words
+                int mode = run % 4;
+                auto weight = [mode]() { return uint16_t(mode == 0 ? Next() : mode == 1 ? Next() % 32768 : Next() % 2048); };
                 std::vector<std::vector<uint16_t>> lanes(3), prefix(3);
                 std::vector<std::vector<uint64_t>> weights(3);
                 VectorRows::ScaleKind kinds[3];
@@ -346,6 +346,65 @@ int main(int argc, char** argv)
                 VectorRows::RuleWipe(Simd::Level::Plain, want.data(), ra.data(), rb.data(), rm.data(), rwBytes, low, high, start, q0, q1);
                 VectorRows::RuleWipe(level, got.data(), ra.data(), rb.data(), rm.data(), rwBytes, low, high, start, q0, q1);
                 Report("rule wipe", level, run, want, got);
+            }
+            // scale16 row: nc 1..750 (up to 3000 bytes), single-row Bytes and multi-row Sums/And,
+            // realistic 0..256 weights and arbitrary 32-bit weights, all-opaque / mixed / clear alpha
+            {
+                int nc = run % 19 == 0 ? int(Next() % 750 + 1) : int(Next() % 48 + 1);
+                std::vector<int> shape;
+                shape.reserve(size_t(nc) * 4);
+                std::vector<uint32_t> colFirst(static_cast<size_t>(nc)), colLast(static_cast<size_t>(nc));
+                int x = 0;
+                bool anyW = run % 4 == 0;
+                auto wgen = [anyW]() { return anyW ? Next() : (Next() % 257); };
+                for (int c = 0; c < nc; c++)
+                {
+                    int flags = (Next() & 1 ? 0x80 : 0) | (Next() & 1 ? 0x40 : 0);
+                    int cnt = int(Next() % (run % 11 == 0 ? 6 : 3));
+                    int a = x + ((flags & 0x80) != 0 ? 1 : 0), b = a + cnt;
+                    shape.insert(shape.end(), {x, a, b, flags});
+                    colFirst[size_t(c)] = (flags & 0x80) != 0 ? wgen() : 0;
+                    colLast[size_t(c)] = (flags & 0x40) != 0 ? wgen() : 0;
+                    x = b;
+                }
+                int width = x + 1;
+                int sCount = int(Next() % 3 + 1);
+                std::vector<std::vector<uint8_t>> rowBytes(static_cast<size_t>(sCount));
+                std::vector<std::vector<uint16_t>> rowSums(static_cast<size_t>(sCount));
+                std::vector<std::vector<uint8_t>> rowAnds(static_cast<size_t>(sCount));
+                VectorRows::Scale16Source sources[3];
+                for (int k = 0; k < sCount; k++)
+                {
+                    uint32_t wy = wgen();
+                    uint16_t ww = uint16_t(VectorRows::Scale16Weight(wgen(), wy));
+                    bool useSums = (k == 1 && (Next() & 1) != 0);
+                    if (!useSums)
+                    {
+                        rowBytes[size_t(k)].resize(size_t(width) * 4);
+                        Fill(rowBytes[size_t(k)]);
+                        if (run % 3 == 0)
+                            for (int p = 3; p < width * 4; p += 4)
+                                rowBytes[size_t(k)][size_t(p)] = 0xFF;
+                        sources[k] = {rowBytes[size_t(k)].data(), nullptr, nullptr, wy, ww};
+                    }
+                    else
+                    {
+                        rowSums[size_t(k)].resize(size_t(width) * 4);
+                        rowAnds[size_t(k)].resize(size_t(width) * 4);
+                        for (auto& v : rowSums[size_t(k)])
+                            v = uint16_t(Next());
+                        Fill(rowAnds[size_t(k)]);
+                        if (run % 3 == 0)
+                            for (int p = 3; p < width * 4; p += 4)
+                                rowAnds[size_t(k)][size_t(p)] = 0xFF;
+                        sources[k] = {nullptr, rowSums[size_t(k)].data(), rowAnds[size_t(k)].data(), wy, ww};
+                    }
+                }
+                want.assign(size_t(nc) * 4, 0);
+                got.assign(size_t(nc) * 4, 0);
+                VectorRows::Scale16Row(Simd::Level::Plain, want.data(), nc, shape.data(), colFirst.data(), colLast.data(), sources, sCount);
+                VectorRows::Scale16Row(level, got.data(), nc, shape.data(), colFirst.data(), colLast.data(), sources, sCount);
+                Report("scale16 row", level, run, want, got);
             }
         }
     }

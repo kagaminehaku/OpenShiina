@@ -19,9 +19,13 @@
 #include "scripting/ParallelRows.h"
 
 #include <algorithm>
+#include <atomic>
 #include <climits>
+#include <cstdio>
+#include <cstring>
 
 #include "scripting/ScaleDivider.h"
+#include "scripting/VectorRows.h"
 
 namespace openshiina::scripting {
 
@@ -193,24 +197,32 @@ bool ScnVm::Scale16(int dst, int dstPitch, int dl, int dt, int dr, int db, int s
     const auto& cols = colAxis->Entries;
 
     // The source pixels of each destination column: the partial first one at colFrom (0x80), then
-    // the whole ones, then the partial last one (0x40)
+    // the whole ones, then the partial last one (0x40), also packed as ScaleColumns' shape (f, a, b, flags)
     size_t nc = cols.size();
     int width = 0;
-    std::vector<int> colFrom(nc);
+    std::vector<int> colFrom(nc), colShape(nc * 4);
     for (size_t c = 0, x = 0; c < nc; c++)
     {
         const auto& e = cols[c];
         colFrom[c] = int(x);
         size_t a = x + ((e.Flags & 0x80) != 0 ? 1 : 0);
-        width = std::max(width, int(a) + e.Count + ((e.Flags & 0x40) != 0 ? 1 : 0));
-        x = a + size_t(e.Count);
+        size_t b = a + size_t(e.Count);
+        colShape[4 * c] = int(x);
+        colShape[4 * c + 1] = int(a);
+        colShape[4 * c + 2] = int(b);
+        colShape[4 * c + 3] = e.Flags;
+        width = std::max(width, int(b) + ((e.Flags & 0x40) != 0 ? 1 : 0));
+        x = b;
     }
     // Where each destination row's source rows start (it shares its last partial one with the next row)
     size_t nr = rows.size();
     std::vector<int> rowFrom(nr);
+    int srcRows = 0;
     for (size_t r = 0, y = 0; r < nr; r++)
     {
         rowFrom[r] = int(y);
+        int endY = int(y) + ((rows[r].Flags & 0x80) != 0 ? 1 : 0) + rows[r].Count + ((rows[r].Flags & 0x40) != 0 ? 1 : 0);
+        srcRows = std::max(srcRows, endY);
         y += size_t(rows[r].Count) + ((rows[r].Flags & 0x80) != 0 ? 1 : 0);
     }
     int srcBase = src + int(uint32_t(st) >> 4) * srcPitch + int(uint32_t(sl) >> 4) * 4;
@@ -229,51 +241,134 @@ bool ScnVm::Scale16(int dst, int dstPitch, int dl, int dt, int dr, int db, int s
         else if (!GpuCheck)
             return true;
     }
-    // Rows are independent: bands of them run on all cores (the result does not depend on it)
-    ParallelRows::For(int(nr), int64_t(nr) * int64_t(nc), [&](int from, int to) {
-        openshiina::Bytes line(size_t(bytes), 0);
-        // A kind of source row of the destination row: per channel the sum of its bytes (the whole rows
-        // share a weight, and the sums only count modulo 65536) and whether every pixel is opaque
-        std::vector<int> sum(static_cast<size_t>(bytes)), acc(nc * 4);
-        std::vector<uint8_t> opaque(static_cast<size_t>(width)), clear(nc);
-        openshiina::Bytes output(nc * 4);
-        for (size_t r = size_t(from); r < size_t(to); r++)
+    auto runRowPlain = [&](size_t r, openshiina::Bytes& line, std::vector<int>& sum, std::vector<uint8_t>& opaque, std::vector<int>& acc,
+                           std::vector<uint8_t>& clear, uint8_t* out) {
+        const auto& row = rows[r];
+        std::fill(acc.begin(), acc.end(), 0);
+        std::fill(clear.begin(), clear.end(), uint8_t(0));
+        int y = rowFrom[r];
+        if ((row.Flags & 0x80) != 0)
         {
-            const auto& row = rows[r];
-            std::fill(acc.begin(), acc.end(), 0);
-            std::fill(clear.begin(), clear.end(), uint8_t(0));
-            int y = rowFrom[r];
-            if ((row.Flags & 0x80) != 0)
+            ReadBytes(srcBase + y++ * srcPitch, line.data(), bytes);
+            Scale16Load(line, sum, opaque, false);
+            Scale16Columns(sum, opaque, row.First, wholeCol, cols, colFrom, acc, clear);
+        }
+        if (row.Count > 0)
+        {
+            for (int k = 0; k < row.Count; k++)
             {
                 ReadBytes(srcBase + y++ * srcPitch, line.data(), bytes);
-                Scale16Load(line, sum, opaque, false);
-                Scale16Columns(sum, opaque, row.First, wholeCol, cols, colFrom, acc, clear);
+                Scale16Load(line, sum, opaque, k > 0);
             }
-            if (row.Count > 0)
-            {
-                for (int k = 0; k < row.Count; k++)
-                {
-                    ReadBytes(srcBase + y++ * srcPitch, line.data(), bytes);
-                    Scale16Load(line, sum, opaque, k > 0);
-                }
-                Scale16Columns(sum, opaque, wholeRow, wholeCol, cols, colFrom, acc, clear);
-            }
-            if ((row.Flags & 0x40) != 0)
-            {
-                ReadBytes(srcBase + y * srcPitch, line.data(), bytes);
-                Scale16Load(line, sum, opaque, false);
-                Scale16Columns(sum, opaque, row.Last, wholeCol, cols, colFrom, acc, clear);
-            }
-            for (size_t c = 0, o = 0; c < nc; c++, o += 4)
-            {
-                output[o] = uint8_t(acc[o] >> 8);
-                output[o + 1] = uint8_t(acc[o + 1] >> 8);
-                output[o + 2] = uint8_t(acc[o + 2] >> 8);
-                output[o + 3] = clear[c] ? uint8_t(acc[o + 3] >> 8) : uint8_t(0xFF);
-            }
-            WriteBytes(dstBase + int(r) * dstPitch, output);
+            Scale16Columns(sum, opaque, wholeRow, wholeCol, cols, colFrom, acc, clear);
         }
-    });
+        if ((row.Flags & 0x40) != 0)
+        {
+            ReadBytes(srcBase + y * srcPitch, line.data(), bytes);
+            Scale16Load(line, sum, opaque, false);
+            Scale16Columns(sum, opaque, row.Last, wholeCol, cols, colFrom, acc, clear);
+        }
+        for (size_t c = 0, o = 0; c < nc; c++, o += 4)
+        {
+            out[o] = uint8_t(acc[o] >> 8);
+            out[o + 1] = uint8_t(acc[o + 1] >> 8);
+            out[o + 2] = uint8_t(acc[o + 2] >> 8);
+            out[o + 3] = clear[c] ? uint8_t(acc[o + 3] >> 8) : uint8_t(0xFF);
+        }
+    };
+    int64_t sourceEnd = srcRows > 0 ? int64_t(srcBase) + int64_t(srcRows - 1) * srcPitch + bytes : int64_t(srcBase);
+    int64_t targetEnd = nr > 0 ? int64_t(dstBase) + int64_t(nr - 1) * dstPitch + int64_t(nc) * 4 : int64_t(dstBase);
+    bool direct = nr > 0 && nc > 0 && srcPitch > 0 && dstPitch > 0
+                  && (srcRows == 0 || sourceEnd <= dstBase || targetEnd <= srcBase)
+                  && (srcRows == 0 || (sourceEnd - srcBase <= INT_MAX && IsContiguous(srcBase, int(sourceEnd - srcBase))))
+                  && (targetEnd - dstBase <= INT_MAX && IsContiguous(dstBase, int(targetEnd - dstBase)));
+    Simd::Level level = Simd::Best();
+    if (direct && level != Simd::Level::Plain)
+    {
+        std::vector<uint32_t> colFirst(nc), colLast(nc);
+        for (size_t c = 0; c < nc; c++)
+        {
+            colFirst[c] = (cols[c].Flags & 0x80) != 0 ? cols[c].First : 0;
+            colLast[c] = (cols[c].Flags & 0x40) != 0 ? cols[c].Last : 0;
+        }
+        uint16_t wholeColWeight = uint16_t(Scale16Weight(wholeCol, wholeRow));
+
+        // Rows are independent: bands of them run on all cores (keeping the original work split)
+        ParallelRows::For(int(nr), int64_t(nr) * int64_t(nc), [&](int from, int to) {
+            std::vector<uint16_t> sum;
+            std::vector<uint8_t> and_;
+            // Plain buffers allocated only when OPENSHIINA_VERIFY_VECTORS=1
+            openshiina::Bytes pLine, pOut;
+            std::vector<int> pSum, pAcc;
+            std::vector<uint8_t> pOpaque, pClear;
+            bool verifying = VectorRows::Verifying();
+            if (verifying)
+            {
+                pLine.assign(size_t(bytes), 0);
+                pOut.resize(nc * 4);
+                pSum.resize(static_cast<size_t>(bytes));
+                pAcc.resize(nc * 4);
+                pOpaque.resize(static_cast<size_t>(width));
+                pClear.resize(nc);
+            }
+            for (size_t r = size_t(from); r < size_t(to); r++)
+            {
+                const auto& row = rows[r];
+                bool hasFirst = (row.Flags & 0x80) != 0, hasLast = (row.Flags & 0x40) != 0;
+                int y = rowFrom[r];
+                VectorRows::Scale16Source sources[3];
+                int count = 0;
+                if (hasFirst)
+                    sources[count++] = {Bytes(srcBase + y++ * srcPitch, bytes), nullptr, nullptr, row.First,
+                                        uint16_t(Scale16Weight(wholeCol, row.First))};
+                if (row.Count == 1)
+                {
+                    sources[count++] = {Bytes(srcBase + y++ * srcPitch, bytes), nullptr, nullptr, wholeRow, wholeColWeight};
+                }
+                else if (row.Count > 1)
+                {
+                    sum.assign(size_t(bytes), uint16_t(0));
+                    and_.assign(size_t(bytes), uint8_t(0xFF));
+                    for (int k = 0; k < row.Count; k++)
+                        VectorRows::SumRow(level, Bytes(srcBase + y++ * srcPitch, bytes), bytes, sum.data(), and_.data());
+                    sources[count++] = {nullptr, sum.data(), and_.data(), wholeRow, wholeColWeight};
+                }
+                if (hasLast)
+                    sources[count++] = {Bytes(srcBase + y * srcPitch, bytes), nullptr, nullptr, row.Last,
+                                        uint16_t(Scale16Weight(wholeCol, row.Last))};
+                uint8_t* output = Bytes(dstBase + int(r) * dstPitch, int(nc) * 4);
+                VectorRows::Scale16Row(level, output, int(nc), colShape.data(), colFirst.data(), colLast.data(), sources, count);
+                if (verifying)
+                {
+                    runRowPlain(r, pLine, pSum, pOpaque, pAcc, pClear, pOut.data());
+                    if (std::memcmp(pOut.data(), output, pOut.size()) != 0)
+                    {
+                        static std::atomic<int> told{0};
+                        if (told++ < 5)
+                            std::printf("  [vectors] scale16 row (%s) differs from the plain loop\n", Simd::Name(level));
+                        std::memcpy(output, pOut.data(), pOut.size());
+                    }
+                }
+            }
+        });
+    }
+    else
+    {
+        // Rows are independent: bands of them run on all cores (the result does not depend on it)
+        ParallelRows::For(int(nr), int64_t(nr) * int64_t(nc), [&](int from, int to) {
+            openshiina::Bytes line(size_t(bytes), 0);
+            // A kind of source row of the destination row: per channel the sum of its bytes (the whole rows
+            // share a weight, and the sums only count modulo 65536) and whether every pixel is opaque
+            std::vector<int> sum(static_cast<size_t>(bytes)), acc(nc * 4);
+            std::vector<uint8_t> opaque(static_cast<size_t>(width)), clear(nc);
+            openshiina::Bytes output(nc * 4);
+            for (size_t r = size_t(from); r < size_t(to); r++)
+            {
+                runRowPlain(r, line, sum, opaque, acc, clear, output.data());
+                WriteBytes(dstBase + int(r) * dstPitch, output);
+            }
+        });
+    }
     GpuDone("scale16");
     return true;
 }
