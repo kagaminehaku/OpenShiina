@@ -11,8 +11,9 @@ is mostly for slow phones, and should follow what their perf.log shows.
 
 - [ ] **Re:Rem Plus's held kiss zoom** is still two to three times the original (3.1-3.3% of the
   machine against 1.0%; engine-notes.md section 7): half the frame (2.4 ms), half showing it.
-- [ ] **blur32 on arm64**: 87-93 ms a call on a phone against 5.5 on a PC, measured on the C#
-  engine; to measure again on the C++ one (its rows are still plain loops, below).
+- [ ] **blur32 on arm64**: 72.2 -> 68.5 ms a call on an Xperia 5 II against 18.2 -> 6.3 on a PC
+  (Chuuni Hime no Teikoku's `KI_04.TXT`, 2,564 x 1,441), still mostly bound by its horizontal
+  running sums on arm64.
 - [ ] **`00C9` on phones**: the first read of a large picture takes 7 ms a MB (2.4 on a PC);
   see whether decrypting or unpacking takes it.
 - [ ] **The compositor: compose only what changed.** In a scene of text 04C4 redraws the whole
@@ -38,12 +39,6 @@ is mostly for slow phones, and should follow what their perf.log shows.
   computed only where a later instruction reads them.
 - [ ] **Older phones (the S7)**: Re:Rem Plus's zoom, a scene change and a movie with perf.log on;
   ParallelRows' piece size and MaxParts were measured on a PC only. FSR and Anime4K there too.
-- [ ] **Routines still in plain loops** (the survey of 2026-11-30: 165 games, each one's longest
-  scenario swept 2,400 frames on one core; times of the C# engine then): blur32's rows (47 ms a
-  call, 14 games), the rule wipe (1.4 s, 7.7 ms a call, 45 games), scale16 (2.3 s, 16.6 ms a call,
-  Ero-On! only: threads, no vectors), enlarge16 and sepia (0.3 s); blank s25 is a fill, left as it
-  is. The others have their vectors in C++ (VectorRows, Simd.h: SSE2 / AVX2 / NEON): blend32,
-  shift32, rulealpha, mask byte 0, 04C4's and 0562's pixels, scale32, enlarge32, subpixel32.
 
 ## One engine: the C++ core under every player
 

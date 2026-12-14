@@ -6,6 +6,11 @@ What changed in each release of OpenShiina, the newest first. The downloads are 
 
 ## Unreleased
 
+- **Faster pixel effects on PCs and phones**: blur32 (Chuuni Hime no Teikoku: 18.2 -> 6.3 ms a call
+  on a PC, 72.2 -> 68.5 on an Xperia 5 II), rule wipe (Yoyogi Hitozuma Senmon Gakuin: 3.81 -> 0.13
+  ms on a PC, 5.31 -> 1.00 on a phone), scale16 (Ero-On!: 5.41 -> 4.28 ms on a PC, 8.12 -> 6.87 on
+  a phone), sepia (Chuuni Hime no Teikoku: 1.69 -> 0.60 ms on a PC, 2.62 -> 1.50 on a phone), and
+  enlarge16 (Tenki Ane: 2.99 -> 0.53 ms on a PC, 4.54 -> 0.90 on a phone).
 - **Calendar Girl's logo at start**: the FOSTER logo showed as coloured noise. Engine 2.02 codes its
   MI4 pictures the first of MI4's two ways, which the second reads to the end without a fault, into
   noise; the engines before 2.10 now read the first way first (every MI4 of the later engines' games
