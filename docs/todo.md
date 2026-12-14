@@ -14,6 +14,10 @@ is mostly for slow phones, and should follow what their perf.log shows.
 - [ ] **blur32 on arm64**: 72.2 -> 68.5 ms a call on an Xperia 5 II against 18.2 -> 6.3 on a PC
   (Chuuni Hime no Teikoku's `KI_04.TXT`, 2,564 x 1,441), still mostly bound by its horizontal
   running sums on arm64.
+- [ ] **04C4 / 04C5 with AVX2** (left as it is: under 0.1 ms a run): on Sorcery Jokers' opening
+  (4,000 frames, 2026-12-14) AVX2 is slower than the plain loops on a PC: 04C4 79 ms against 57
+  (3,030 runs), 04C5 2,558 ms against 2,297 (2,966 runs); at 2,200 frames it was still faster
+  (04C4 54 against 62). Worth a look only if a slow machine shows it in perf.log.
 - [ ] **`00C9` on phones**: the first read of a large picture takes 7 ms a MB (2.4 on a PC);
   see whether decrypting or unpacking takes it.
 - [ ] **The compositor: compose only what changed.** In a scene of text 04C4 redraws the whole
