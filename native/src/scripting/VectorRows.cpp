@@ -2274,6 +2274,154 @@ void SepiaRun(Simd::Level level, uint8_t* dst, const uint8_t* src, int bytes)
         SepiaPlain(dst + done, src + done, bytes - done);
 }
 
+void Enlarge16MixRowsPlain(uint8_t* out, const uint8_t* upper, const uint8_t* lower, int bytes, uint16_t wa, uint16_t wb)
+{
+    for (int i = 0; i < bytes; i++)
+        out[i] = uint8_t(((((upper[i] * int(wa)) & 0xFFFF) + ((lower[i] * int(wb)) & 0xFFFF)) & 0xFFFF) >> 8);
+}
+
+void Enlarge16ColumnsPlain(uint8_t* out, const uint8_t* src, int from, int to, const int* fromLeft, const int* fromRight, const uint16_t* leftW,
+                           const uint16_t* rightW, const uint8_t* opaqueMask)
+{
+    for (int c = from, o = from * 4; c < to; c++, o += 4)
+    {
+        int pl = fromLeft[c] * 4, pr = fromRight[c] * 4;
+        for (int k = 0; k < 4; k++)
+        {
+            int sum = (((src[pl + k] * int(leftW[o + k])) & 0xFFFF) + ((src[pr + k] * int(rightW[o + k])) & 0xFFFF)) & 0xFFFF;
+            uint8_t v = uint8_t(sum >> 8);
+            if (opaqueMask != nullptr)
+                v |= opaqueMask[o + k];
+            out[o + k] = v;
+        }
+    }
+}
+
+#ifdef OPENSHIINA_VECTORS
+
+/// enlarge16 vertical mix L / 2 bytes a step in native L-byte 16-bit vectors (8 bytes per 128-bit
+/// register on SSE2 / NEON, 16 bytes per 256-bit register on AVX2).
+template <int L>
+[[gnu::always_inline]] inline int Enlarge16MixRowsVectors(uint8_t* out, const uint8_t* upper, const uint8_t* lower, int bytes, uint16_t wa,
+                                                          uint16_t wb)
+{
+    constexpr int Step = L / 2;
+    using Half = typename Simd::Lanes<L>::Half;
+    using U16 = typename Simd::Lanes<L>::U16;
+    int p = 0;
+    for (; p + Step <= bytes; p += Step)
+    {
+        Half va, vb;
+        std::memcpy(&va, upper + p, Step);
+        std::memcpy(&vb, lower + p, Step);
+        U16 sum = __builtin_convertvector(va, U16) * wa + __builtin_convertvector(vb, U16) * wb;
+        Half res = __builtin_convertvector(sum >> 8, Half);
+        std::memcpy(out + p, &res, Step);
+    }
+    return p;
+}
+
+/// enlarge16 horizontal mix L / 8 destination pixels a step (2 pixels per 128-bit vector on SSE2 /
+/// NEON, 4 per 256-bit vector on AVX2): branchless gather of left/right pixels, contiguous 16-bit
+/// weights, and optional opaque byte-0 OR mask.
+template <int L>
+[[gnu::always_inline]] inline int Enlarge16ColumnsVectors(uint8_t* out, const uint8_t* src, int columns, const int* fromLeft, const int* fromRight,
+                                                          const uint16_t* leftW, const uint16_t* rightW, const uint8_t* opaqueMask)
+{
+    constexpr int Cols = L / 8;
+    using Half = typename Simd::Lanes<L>::Half;
+    using U16 = typename Simd::Lanes<L>::U16;
+    int c = 0;
+    for (; c + Cols <= columns; c += Cols)
+    {
+        uint32_t pl[Cols], pr[Cols];
+        for (int j = 0; j < Cols; j++)
+        {
+            std::memcpy(&pl[j], src + 4 * fromLeft[c + j], 4);
+            std::memcpy(&pr[j], src + 4 * fromRight[c + j], 4);
+        }
+        Half hl, hr;
+        if constexpr (Cols == 2)
+        {
+            uint64_t l64 = uint64_t(pl[0]) | (uint64_t(pl[1]) << 32);
+            uint64_t r64 = uint64_t(pr[0]) | (uint64_t(pr[1]) << 32);
+            std::memcpy(&hl, &l64, 8);
+            std::memcpy(&hr, &r64, 8);
+        }
+        else
+        {
+            typedef uint32_t U32x4 __attribute__((vector_size(16)));
+            U32x4 l32 = {pl[0], pl[1], pl[2], pl[3]};
+            U32x4 r32 = {pr[0], pr[1], pr[2], pr[3]};
+            hl = (Half)l32;
+            hr = (Half)r32;
+        }
+        U16 wl, wr;
+        std::memcpy(&wl, leftW + 4 * c, L);
+        std::memcpy(&wr, rightW + 4 * c, L);
+        U16 sum = __builtin_convertvector(hl, U16) * wl + __builtin_convertvector(hr, U16) * wr;
+        Half res = __builtin_convertvector(sum >> 8, Half);
+        if (opaqueMask != nullptr)
+        {
+            Half om;
+            std::memcpy(&om, opaqueMask + 4 * c, L / 2);
+            res |= om;
+        }
+        std::memcpy(out + 4 * c, &res, L / 2);
+    }
+    return c;
+}
+
+#ifdef OPENSHIINA_AVX2
+[[gnu::target("avx2")]] int Enlarge16MixRowsAvx2(uint8_t* out, const uint8_t* upper, const uint8_t* lower, int bytes, uint16_t wa, uint16_t wb)
+{
+    return Enlarge16MixRowsVectors<32>(out, upper, lower, bytes, wa, wb);
+}
+
+[[gnu::target("avx2")]] int Enlarge16ColumnsAvx2(uint8_t* out, const uint8_t* src, int columns, const int* fromLeft, const int* fromRight,
+                                                 const uint16_t* leftW, const uint16_t* rightW, const uint8_t* opaqueMask)
+{
+    return Enlarge16ColumnsVectors<32>(out, src, columns, fromLeft, fromRight, leftW, rightW, opaqueMask);
+}
+#endif
+
+#endif
+
+void Enlarge16MixRowsRun(Simd::Level level, uint8_t* out, const uint8_t* upper, const uint8_t* lower, int bytes, uint16_t wa, uint16_t wb)
+{
+    int done = 0;
+#ifdef OPENSHIINA_AVX2
+    if (level == Simd::Level::Avx2)
+        done = Enlarge16MixRowsAvx2(out, upper, lower, bytes, wa, wb);
+    else
+#endif
+#ifdef OPENSHIINA_VECTORS
+        if (level != Simd::Level::Plain)
+        done = Enlarge16MixRowsVectors<16>(out, upper, lower, bytes, wa, wb);
+#endif
+    (void)level;
+    if (done < bytes)
+        Enlarge16MixRowsPlain(out + done, upper + done, lower + done, bytes - done, wa, wb);
+}
+
+void Enlarge16ColumnsRun(Simd::Level level, uint8_t* out, const uint8_t* src, int columns, const int* fromLeft, const int* fromRight,
+                         const uint16_t* leftW, const uint16_t* rightW, const uint8_t* opaqueMask)
+{
+    int done = 0;
+#ifdef OPENSHIINA_AVX2
+    if (level == Simd::Level::Avx2)
+        done = Enlarge16ColumnsAvx2(out, src, columns, fromLeft, fromRight, leftW, rightW, opaqueMask);
+    else
+#endif
+#ifdef OPENSHIINA_VECTORS
+        if (level != Simd::Level::Plain)
+        done = Enlarge16ColumnsVectors<16>(out, src, columns, fromLeft, fromRight, leftW, rightW, opaqueMask);
+#endif
+    (void)level;
+    if (done < columns)
+        Enlarge16ColumnsPlain(out, src, done, columns, fromLeft, fromRight, leftW, rightW, opaqueMask);
+}
+
 } // namespace
 
 void Blur32Rows(Simd::Level level, const uint8_t* const* srcs, uint8_t* const* dsts, int rows, int n, int r)
@@ -2394,6 +2542,41 @@ void Sepia(Simd::Level level, uint8_t* dst, const uint8_t* src, int bytes)
         {
             Differs("sepia", level, n);
             std::memcpy(dst, plain.data(), plain.size());
+        }
+    }
+}
+
+void Enlarge16MixRows(Simd::Level level, uint8_t* out, const uint8_t* upper, const uint8_t* lower, int bytes, uint16_t wa, uint16_t wb)
+{
+    if (bytes <= 0)
+        return;
+    Enlarge16MixRowsRun(level, out, upper, lower, bytes, wa, wb);
+    if (Verify() && level != Simd::Level::Plain)
+    {
+        std::vector<uint8_t> plain(static_cast<size_t>(bytes));
+        Enlarge16MixRowsPlain(plain.data(), upper, lower, bytes, wa, wb);
+        if (std::memcmp(plain.data(), out, plain.size()) != 0)
+        {
+            Differs("enlarge16 mix rows", level, bytes);
+            std::memcpy(out, plain.data(), plain.size());
+        }
+    }
+}
+
+void Enlarge16Columns(Simd::Level level, uint8_t* out, const uint8_t* src, int columns, const int* fromLeft, const int* fromRight,
+                      const uint16_t* leftW, const uint16_t* rightW, const uint8_t* opaqueMask)
+{
+    if (columns <= 0)
+        return;
+    Enlarge16ColumnsRun(level, out, src, columns, fromLeft, fromRight, leftW, rightW, opaqueMask);
+    if (Verify() && level != Simd::Level::Plain)
+    {
+        std::vector<uint8_t> plain(size_t(columns) * 4);
+        Enlarge16ColumnsPlain(plain.data(), src, 0, columns, fromLeft, fromRight, leftW, rightW, opaqueMask);
+        if (std::memcmp(plain.data(), out, plain.size()) != 0)
+        {
+            Differs("enlarge16 columns", level, columns * 4);
+            std::memcpy(out, plain.data(), plain.size());
         }
     }
 }

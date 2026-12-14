@@ -146,4 +146,14 @@ void Scale16Row(Simd::Level level, uint8_t* out, int nc, const int* shape, const
 /// into dst (may be in place, dst == src): y = (151 b0 + 77 b1 + 29 b2) >> 8, then (145, 200, 240).
 void Sepia(Simd::Level level, uint8_t* dst, const uint8_t* src, int bytes);
 
+/// enlarge16's vertical row mix (ScnVm.Enlarge16.cpp): each byte
+/// (uint16_t(upper[i] * wa) + uint16_t(lower[i] * wb)) >> 8 (16-bit wrapping).
+void Enlarge16MixRows(Simd::Level level, uint8_t* out, const uint8_t* upper, const uint8_t* lower, int bytes, uint16_t wa, uint16_t wb);
+
+/// enlarge16's horizontal column mix (ScnVm.Enlarge16.cpp): for each column c of columns, mixes
+/// 4-byte pixels src[fromLeft[c]] and src[fromRight[c]] by leftW[4*c..4*c+3] and rightW[4*c..4*c+3]
+/// in 16-bit wrapping arithmetic >> 8, then ORs opaqueMask[4*c..4*c+3] when opaqueMask is non-null.
+void Enlarge16Columns(Simd::Level level, uint8_t* out, const uint8_t* src, int columns, const int* fromLeft, const int* fromRight,
+                      const uint16_t* leftW, const uint16_t* rightW, const uint8_t* opaqueMask);
+
 } // namespace openshiina::scripting::VectorRows

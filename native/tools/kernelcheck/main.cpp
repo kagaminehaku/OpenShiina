@@ -428,6 +428,66 @@ int main(int argc, char** argv)
                 }
                 Report("sepia", level, run, want, got);
             }
+            // enlarge16 mix rows: lengths 1..2850 (including odd), realistic 0..256 and arbitrary 16-bit weights
+            {
+                int mBytes = run % 13 == 0 ? int(Next() % 2850 + 1) : int(Next() % 97 + 1);
+                std::vector<uint8_t> up(static_cast<size_t>(mBytes)), lo(static_cast<size_t>(mBytes));
+                Fill(up);
+                Fill(lo);
+                uint16_t wa = run % 4 == 0 ? uint16_t(Next()) : uint16_t(Next() % 257);
+                uint16_t wb = run % 4 == 0 ? uint16_t(Next()) : uint16_t(256 - (wa & 0xFF));
+                want.assign(static_cast<size_t>(mBytes), 0);
+                got.assign(static_cast<size_t>(mBytes), 0);
+                VectorRows::Enlarge16MixRows(Simd::Level::Plain, want.data(), up.data(), lo.data(), mBytes, wa, wb);
+                VectorRows::Enlarge16MixRows(level, got.data(), up.data(), lo.data(), mBytes, wa, wb);
+                Report("enlarge16 mix rows", level, run, want, got);
+            }
+            // enlarge16 columns: 1..750 columns (up to 3000 bytes), unmixed and mixed columns, with and without opaque mask
+            {
+                int cols = run % 17 == 0 ? int(Next() % 750 + 1) : int(Next() % 65 + 1);
+                int srcW = int(Next() % 200 + 2);
+                std::vector<uint8_t> srcRow(size_t(srcW) * 4);
+                Fill(srcRow);
+                std::vector<int> fLeft(static_cast<size_t>(cols)), fRight(static_cast<size_t>(cols));
+                std::vector<uint16_t> lw(size_t(cols) * 4), rw(size_t(cols) * 4);
+                std::vector<uint8_t> oMask(size_t(cols) * 4, 0);
+                bool useOpaque = (Next() & 1) != 0;
+                bool anyW = run % 4 == 0;
+                for (int c = 0; c < cols; c++)
+                {
+                    int idx = int(Next() % uint32_t(srcW - 1));
+                    bool mixed = (Next() & 1) != 0;
+                    fLeft[size_t(c)] = idx;
+                    fRight[size_t(c)] = mixed ? idx + 1 : idx;
+                    for (int k = 0; k < 4; k++)
+                    {
+                        if (!mixed)
+                        {
+                            lw[size_t(c) * 4 + size_t(k)] = 0x100;
+                            rw[size_t(c) * 4 + size_t(k)] = 0;
+                        }
+                        else if (anyW)
+                        {
+                            lw[size_t(c) * 4 + size_t(k)] = uint16_t(Next());
+                            rw[size_t(c) * 4 + size_t(k)] = uint16_t(Next());
+                        }
+                        else
+                        {
+                            uint16_t w = uint16_t(Next() % 258);
+                            lw[size_t(c) * 4 + size_t(k)] = w;
+                            rw[size_t(c) * 4 + size_t(k)] = uint16_t(257 - w);
+                        }
+                    }
+                    if (useOpaque && (mixed || (Next() & 1) != 0))
+                        oMask[size_t(c) * 4] = 0xFF;
+                }
+                const uint8_t* maskPtr = useOpaque ? oMask.data() : nullptr;
+                want.assign(size_t(cols) * 4, 0);
+                got.assign(size_t(cols) * 4, 0);
+                VectorRows::Enlarge16Columns(Simd::Level::Plain, want.data(), srcRow.data(), cols, fLeft.data(), fRight.data(), lw.data(), rw.data(), maskPtr);
+                VectorRows::Enlarge16Columns(level, got.data(), srcRow.data(), cols, fLeft.data(), fRight.data(), lw.data(), rw.data(), maskPtr);
+                Report("enlarge16 columns", level, run, want, got);
+            }
         }
     }
     std::printf("%d cases: %s\n", cases, s_failed == 0 ? "every byte the same" : (std::to_string(s_failed) + " differed").c_str());
