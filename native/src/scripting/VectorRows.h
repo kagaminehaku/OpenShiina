@@ -142,4 +142,8 @@ inline uint32_t Scale16Weight(uint32_t a, uint32_t b)
 void Scale16Row(Simd::Level level, uint8_t* out, int nc, const int* shape, const uint32_t* colFirst, const uint32_t* colLast,
                 const Scale16Source* sources, int count);
 
+/// sepia (ScnVm.NativeRoutines.cpp): BGR pixels, bytes rounded down to a multiple of 3, from src
+/// into dst (may be in place, dst == src): y = (151 b0 + 77 b1 + 29 b2) >> 8, then (145, 200, 240).
+void Sepia(Simd::Level level, uint8_t* dst, const uint8_t* src, int bytes);
+
 } // namespace openshiina::scripting::VectorRows

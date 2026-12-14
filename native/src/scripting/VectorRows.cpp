@@ -2070,6 +2070,210 @@ void Scale16RowRun(Simd::Level level, uint8_t* out, int nc, const int* shape, co
         Scale16RowPlain(out, done, nc, shape, colFirst, colLast, sources, count);
 }
 
+void SepiaPlain(uint8_t* dst, const uint8_t* src, int bytes)
+{
+    for (int i = 0; i + 3 <= bytes; i += 3)
+    {
+        int b0 = src[i], b1 = src[i + 1], b2 = src[i + 2];
+        int y = (b0 * 151 + b1 * 77 + b2 * 29) >> 8;
+        dst[i] = uint8_t(y * 145 >> 8);
+        dst[i + 1] = uint8_t(y * 200 >> 8);
+        dst[i + 2] = uint8_t(y * 240 >> 8);
+    }
+}
+
+#ifdef OPENSHIINA_VECTORS
+
+/// Unpacks 24 BGR bytes (v0 = bytes 0..15, v1 = bytes 8..23) into 8-byte channel vectors b0, b1, b2
+/// and packs 8-byte channel results back into 16 + 8 BGR bytes (in-place safe: loads finish first).
+[[gnu::always_inline]] inline void SepiaUnpack24(const uint8_t* s, Simd::Lanes<16>::Half& b0, Simd::Lanes<16>::Half& b1,
+                                                 Simd::Lanes<16>::Half& b2)
+{
+    using U8 = Simd::Lanes<16>::U8;
+    U8 v0, v1;
+    std::memcpy(&v0, s, 16);
+    std::memcpy(&v1, s + 8, 16);
+#if defined(__clang__)
+    b0 = __builtin_shufflevector(v0, v1, 0, 3, 6, 9, 12, 15, 26, 29);
+    b1 = __builtin_shufflevector(v0, v1, 1, 4, 7, 10, 13, 24, 27, 30);
+    b2 = __builtin_shufflevector(v0, v1, 2, 5, 8, 11, 14, 25, 28, 31);
+#else
+    const U8 m0 = {0, 3, 6, 9, 12, 15, 26, 29, 0, 0, 0, 0, 0, 0, 0, 0};
+    const U8 m1 = {1, 4, 7, 10, 13, 24, 27, 30, 0, 0, 0, 0, 0, 0, 0, 0};
+    const U8 m2 = {2, 5, 8, 11, 14, 25, 28, 31, 0, 0, 0, 0, 0, 0, 0, 0};
+    U8 t0 = __builtin_shuffle(v0, v1, m0);
+    U8 t1 = __builtin_shuffle(v0, v1, m1);
+    U8 t2 = __builtin_shuffle(v0, v1, m2);
+    std::memcpy(&b0, &t0, 8);
+    std::memcpy(&b1, &t1, 8);
+    std::memcpy(&b2, &t2, 8);
+#endif
+}
+
+[[gnu::always_inline]] inline void SepiaPack24(uint8_t* d, const Simd::Lanes<16>::Half& o0, const Simd::Lanes<16>::Half& o1,
+                                               const Simd::Lanes<16>::Half& o2)
+{
+    using U8 = Simd::Lanes<16>::U8;
+#if defined(__clang__)
+    U8 o01 = __builtin_shufflevector(o0, o1, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15);
+    U8 o2z = __builtin_shufflevector(o2, o2, 0, 1, 2, 3, 4, 5, 6, 7, 0, 0, 0, 0, 0, 0, 0, 0);
+    U8 out0 = __builtin_shufflevector(o01, o2z, 0, 8, 16, 1, 9, 17, 2, 10, 18, 3, 11, 19, 4, 12, 20, 5);
+    Simd::Lanes<16>::Half out1 = __builtin_shufflevector(o01, o2z, 13, 21, 6, 14, 22, 7, 15, 23);
+    std::memcpy(d, &out0, 16);
+    std::memcpy(d + 16, &out1, 8);
+#else
+    uint8_t buf01[16], buf2[16] = {};
+    std::memcpy(buf01, &o0, 8);
+    std::memcpy(buf01 + 8, &o1, 8);
+    std::memcpy(buf2, &o2, 8);
+    U8 o01, o2z;
+    std::memcpy(&o01, buf01, 16);
+    std::memcpy(&o2z, buf2, 16);
+    const U8 mOut0 = {0, 8, 16, 1, 9, 17, 2, 10, 18, 3, 11, 19, 4, 12, 20, 5};
+    const U8 mOut1 = {13, 21, 6, 14, 22, 7, 15, 23, 0, 0, 0, 0, 0, 0, 0, 0};
+    U8 out0 = __builtin_shuffle(o01, o2z, mOut0);
+    U8 out1 = __builtin_shuffle(o01, o2z, mOut1);
+    std::memcpy(d, &out0, 16);
+    std::memcpy(d + 16, &out1, 8);
+#endif
+}
+
+/// sepia 8 BGR pixels (24 bytes) at a time in 128-bit 16-bit vectors (SSE2 / NEON), or 16 pixels
+/// (48 bytes) in 256-bit 16-bit vectors (AVX2). All products fit in uint16_t without overflow.
+template <int L>
+[[gnu::always_inline]] inline int SepiaVectors(uint8_t* dst, const uint8_t* src, int bytes)
+{
+    constexpr int Step = (L / 2) * 3; // 24 bytes (8 px) for L=16, 48 bytes (16 px) for L=32
+    using Half = typename Simd::Lanes<L>::Half;
+    using U16 = typename Simd::Lanes<L>::U16;
+    using H8 = Simd::Lanes<16>::Half;
+#if !defined(__clang__) && !defined(__ARM_NEON)
+    if constexpr (L == 16)
+    {
+        // Baseline SSE2 lacks pshufb: pack 4 BGR pixels into 4-byte lanes, multiply-sum-broadcast
+        // using baseline SSE2 pshuflw/pshufhw, and write overlapping 4-byte stores (in-place safe).
+        const U16 wY = {151, 77, 29, 0, 151, 77, 29, 0};
+        const U16 wOut = {145, 200, 240, 0, 145, 200, 240, 0};
+        const U16 shuf1 = {1, 0, 3, 2, 5, 4, 7, 6};
+        const U16 shuf2 = {2, 3, 0, 1, 6, 7, 4, 5};
+        int q = 0;
+        for (; q + 13 <= bytes; q += 12)
+        {
+            const uint8_t* s = src + q;
+            uint32_t p0, p1, p2, p3;
+            std::memcpy(&p0, s, 4);
+            std::memcpy(&p1, s + 3, 4);
+            std::memcpy(&p2, s + 6, 4);
+            std::memcpy(&p3, s + 9, 4);
+            uint64_t lo64 = uint64_t(p0) | (uint64_t(p1) << 32);
+            uint64_t hi64 = uint64_t(p2) | (uint64_t(p3) << 32);
+            H8 bLo, bHi;
+            std::memcpy(&bLo, &lo64, 8);
+            std::memcpy(&bHi, &hi64, 8);
+            U16 mLo = __builtin_convertvector(bLo, U16) * wY;
+            U16 mHi = __builtin_convertvector(bHi, U16) * wY;
+            mLo += __builtin_shuffle(mLo, shuf1);
+            mHi += __builtin_shuffle(mHi, shuf1);
+            mLo += __builtin_shuffle(mLo, shuf2);
+            mHi += __builtin_shuffle(mHi, shuf2);
+            U16 oLo = ((mLo >> 8) * wOut) >> 8;
+            U16 oHi = ((mHi >> 8) * wOut) >> 8;
+            H8 rLo = __builtin_convertvector(oLo, H8);
+            H8 rHi = __builtin_convertvector(oHi, H8);
+            uint32_t out01[2], out23[2];
+            std::memcpy(out01, &rLo, 8);
+            std::memcpy(out23, &rHi, 8);
+            uint8_t* d = dst + q;
+            std::memcpy(d, &out01[0], 4);
+            std::memcpy(d + 3, &out01[1], 4);
+            std::memcpy(d + 6, &out23[0], 4);
+            uint16_t tail2 = uint16_t(out23[1]);
+            std::memcpy(d + 9, &tail2, 2);
+            d[11] = uint8_t(out23[1] >> 16);
+        }
+        return q;
+    }
+#endif
+    int p = 0;
+    for (; p + Step <= bytes; p += Step)
+    {
+        Half b0, b1, b2;
+        if constexpr (L == 16)
+        {
+            SepiaUnpack24(src + p, b0, b1, b2);
+        }
+        else
+        {
+            H8 a0, a1, a2, c0, c1, c2;
+            SepiaUnpack24(src + p, a0, a1, a2);
+            SepiaUnpack24(src + p + 24, c0, c1, c2);
+            uint8_t t0[16], t1[16], t2[16];
+            std::memcpy(t0, &a0, 8);
+            std::memcpy(t0 + 8, &c0, 8);
+            std::memcpy(t1, &a1, 8);
+            std::memcpy(t1 + 8, &c1, 8);
+            std::memcpy(t2, &a2, 8);
+            std::memcpy(t2 + 8, &c2, 8);
+            std::memcpy(&b0, t0, 16);
+            std::memcpy(&b1, t1, 16);
+            std::memcpy(&b2, t2, 16);
+        }
+        U16 y = (__builtin_convertvector(b0, U16) * uint16_t(151) + __builtin_convertvector(b1, U16) * uint16_t(77)
+                 + __builtin_convertvector(b2, U16) * uint16_t(29))
+                >> 8;
+        Half o0 = __builtin_convertvector((y * uint16_t(145)) >> 8, Half);
+        Half o1 = __builtin_convertvector((y * uint16_t(200)) >> 8, Half);
+        Half o2 = __builtin_convertvector((y * uint16_t(240)) >> 8, Half);
+        if constexpr (L == 16)
+        {
+            SepiaPack24(dst + p, o0, o1, o2);
+        }
+        else
+        {
+            uint8_t t0[16], t1[16], t2[16];
+            std::memcpy(t0, &o0, 16);
+            std::memcpy(t1, &o1, 16);
+            std::memcpy(t2, &o2, 16);
+            H8 a0, a1, a2, c0, c1, c2;
+            std::memcpy(&a0, t0, 8);
+            std::memcpy(&c0, t0 + 8, 8);
+            std::memcpy(&a1, t1, 8);
+            std::memcpy(&c1, t1 + 8, 8);
+            std::memcpy(&a2, t2, 8);
+            std::memcpy(&c2, t2 + 8, 8);
+            SepiaPack24(dst + p, a0, a1, a2);
+            SepiaPack24(dst + p + 24, c0, c1, c2);
+        }
+    }
+    return p;
+}
+
+#ifdef OPENSHIINA_AVX2
+[[gnu::target("avx2")]] int SepiaAvx2(uint8_t* dst, const uint8_t* src, int bytes)
+{
+    return SepiaVectors<32>(dst, src, bytes);
+}
+#endif
+
+#endif
+
+void SepiaRun(Simd::Level level, uint8_t* dst, const uint8_t* src, int bytes)
+{
+    int done = 0;
+#ifdef OPENSHIINA_AVX2
+    if (level == Simd::Level::Avx2)
+        done = SepiaAvx2(dst, src, bytes);
+    else
+#endif
+#ifdef OPENSHIINA_VECTORS
+        if (level != Simd::Level::Plain)
+        done = SepiaVectors<16>(dst, src, bytes);
+#endif
+    (void)level;
+    if (done < bytes)
+        SepiaPlain(dst + done, src + done, bytes - done);
+}
+
 } // namespace
 
 void Blur32Rows(Simd::Level level, const uint8_t* const* srcs, uint8_t* const* dsts, int rows, int n, int r)
@@ -2169,6 +2373,27 @@ void Scale16Row(Simd::Level level, uint8_t* out, int nc, const int* shape, const
         {
             Differs("scale16 row", level, nc * 4);
             std::memcpy(out, plain.data(), plain.size());
+        }
+    }
+}
+
+void Sepia(Simd::Level level, uint8_t* dst, const uint8_t* src, int bytes)
+{
+    int n = (bytes / 3) * 3;
+    if (n <= 0)
+        return;
+    std::vector<uint8_t> savedIn;
+    if (Verify() && level != Simd::Level::Plain)
+        savedIn.assign(src, src + n);
+    SepiaRun(level, dst, src, n);
+    if (!savedIn.empty())
+    {
+        std::vector<uint8_t> plain(static_cast<size_t>(n));
+        SepiaPlain(plain.data(), savedIn.data(), n);
+        if (std::memcmp(plain.data(), dst, plain.size()) != 0)
+        {
+            Differs("sepia", level, n);
+            std::memcpy(dst, plain.data(), plain.size());
         }
     }
 }

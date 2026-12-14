@@ -727,6 +727,12 @@ void ScnVm::RegisterNativeRoutines()
             vm.RunX86(c, a);
             return;
         }
+        if (!thirdOff && bytes <= INT_MAX && vm.IsContiguous(src, int(bytes)) && vm.IsContiguous(dst, int(bytes)))
+        {
+            int total = int(bytes);
+            VectorRows::Sepia(Simd::Best(), vm.Bytes(dst, total), vm.Bytes(src, total), total);
+            return;
+        }
         constexpr int Chunk = 24 * 4096;
         openshiina::Bytes buffer(Chunk);
         int third[3] = {};
@@ -734,26 +740,33 @@ void ScnVm::RegisterNativeRoutines()
         {
             int n = int(std::min<int64_t>(Chunk, bytes - done));
             vm.ReadBytes(src + int(done), buffer.data(), n);
-            for (int i = 0; i < n; i += 3)
+            if (!thirdOff)
             {
-                int b0 = buffer[size_t(i)], b1 = buffer[size_t(i + 1)], b2 = buffer[size_t(i + 2)];
-                // (Tenki Ane: the third pixel of each 24 bytes from bytes 3, 4 and 5 | 8, before any is written)
-                if (thirdOff && i % 24 == 0)
+                VectorRows::Sepia(Simd::Best(), buffer.data(), buffer.data(), n);
+            }
+            else
+            {
+                for (int i = 0; i < n; i += 3)
                 {
-                    third[0] = buffer[size_t(i + 3)];
-                    third[1] = buffer[size_t(i + 4)];
-                    third[2] = buffer[size_t(i + 5)] | buffer[size_t(i + 8)];
+                    int b0 = buffer[size_t(i)], b1 = buffer[size_t(i + 1)], b2 = buffer[size_t(i + 2)];
+                    // (Tenki Ane: the third pixel of each 24 bytes from bytes 3, 4 and 5 | 8, before any is written)
+                    if (i % 24 == 0)
+                    {
+                        third[0] = buffer[size_t(i + 3)];
+                        third[1] = buffer[size_t(i + 4)];
+                        third[2] = buffer[size_t(i + 5)] | buffer[size_t(i + 8)];
+                    }
+                    if (i % 24 == 6)
+                    {
+                        b0 = third[0];
+                        b1 = third[1];
+                        b2 = third[2];
+                    }
+                    int y = (b0 * 151 + b1 * 77 + b2 * 29) >> 8;
+                    buffer[size_t(i)] = uint8_t(y * 145 >> 8);
+                    buffer[size_t(i + 1)] = uint8_t(y * 200 >> 8);
+                    buffer[size_t(i + 2)] = uint8_t(y * 240 >> 8);
                 }
-                if (thirdOff && i % 24 == 6)
-                {
-                    b0 = third[0];
-                    b1 = third[1];
-                    b2 = third[2];
-                }
-                int y = (b0 * 151 + b1 * 77 + b2 * 29) >> 8;
-                buffer[size_t(i)] = uint8_t(y * 145 >> 8);
-                buffer[size_t(i + 1)] = uint8_t(y * 200 >> 8);
-                buffer[size_t(i + 2)] = uint8_t(y * 240 >> 8);
             }
             vm.WriteBytes(dst + int(done), buffer.data(), n);
         }

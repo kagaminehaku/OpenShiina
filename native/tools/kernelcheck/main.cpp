@@ -406,6 +406,28 @@ int main(int argc, char** argv)
                 VectorRows::Scale16Row(level, got.data(), nc, shape.data(), colFirst.data(), colLast.data(), sources, sCount);
                 Report("scale16 row", level, run, want, got);
             }
+            // sepia: lengths 1..2880 (multiples of 3, 24, and odd), out-of-place and in-place (dst == src)
+            {
+                int sepBytes = run % 13 == 0 ? int(Next() % 2880 + 1) : int(Next() % 97 + 1);
+                bool inPlace = (Next() & 1) != 0;
+                std::vector<uint8_t> srcBuf(static_cast<size_t>(sepBytes));
+                Fill(srcBuf);
+                if (inPlace)
+                {
+                    want = srcBuf;
+                    got = srcBuf;
+                    VectorRows::Sepia(Simd::Level::Plain, want.data(), want.data(), sepBytes);
+                    VectorRows::Sepia(level, got.data(), got.data(), sepBytes);
+                }
+                else
+                {
+                    want.assign(static_cast<size_t>(sepBytes), 0xCC);
+                    got.assign(static_cast<size_t>(sepBytes), 0xCC);
+                    VectorRows::Sepia(Simd::Level::Plain, want.data(), srcBuf.data(), sepBytes);
+                    VectorRows::Sepia(level, got.data(), srcBuf.data(), sepBytes);
+                }
+                Report("sepia", level, run, want, got);
+            }
         }
     }
     std::printf("%d cases: %s\n", cases, s_failed == 0 ? "every byte the same" : (std::to_string(s_failed) + " differed").c_str());
