@@ -1358,8 +1358,10 @@ void ScnVm::RegisterNativeRoutines()
     auto ruleWipe = [](ScnVm& vm, ScnContext& c, const ScnNativeArgs& a, int pixels) {
         int dst = vm.NativeArg(a, 0), pa = vm.NativeArg(a, 1), pb = vm.NativeArg(a, 2), pm = vm.NativeArg(a, 3);
         int from = vm.NativeArg(a, 4), span = vm.NativeArg(a, 5);
-        if (span == 0 || !Apart(dst, pixels * int64_t(4), pa, pixels * int64_t(4)) || !Apart(dst, pixels * int64_t(4), pb, pixels * int64_t(4))
-            || !Apart(dst, pixels * int64_t(4), pm, pixels * int64_t(4)))
+        int totalBytes = pixels * 4;
+        if (span == 0 || !Apart(dst, totalBytes, pa, totalBytes) || !Apart(dst, totalBytes, pb, totalBytes)
+            || !Apart(dst, totalBytes, pm, totalBytes) || !vm.IsContiguous(dst, totalBytes) || !vm.IsContiguous(pa, totalBytes)
+            || !vm.IsContiguous(pb, totalBytes) || !vm.IsContiguous(pm, totalBytes))
         {
             vm.RunX86(c, a);
             return;
@@ -1367,19 +1369,16 @@ void ScnVm::RegisterNativeRoutines()
         int16_t low = int16_t(std::max(from, 0)), high = int16_t(from + span);
         uint16_t start = uint16_t(from);
         uint32_t quotient = 0x10000u / uint32_t(span), packed = quotient << 16 | quotient;
-        uint16_t q[2] = {uint16_t(packed), uint16_t(packed >> 16)};
-        auto bytesA = vm.ReadBytes(pa, pixels * 4), bytesB = vm.ReadBytes(pb, pixels * 4), mask = vm.ReadBytes(pm, pixels * 4);
-        openshiina::Bytes output(pixels * 4);
-        for (size_t i = 0; i < output.size(); i++)
-        {
-            int16_t m = int16_t(mask[i]);
-            bool aboveLow = m > low, belowHigh = high > m, between = aboveLow && belowHigh;
-            int t = between ? (uint16_t(uint16_t(m - start) * q[i & 1]) >> 8) & 0xFF : 0;
-            int rest = between ? uint16_t(-t) & 0xFF : 0;
-            int outside = (aboveLow ? 0 : bytesA[i]) | (belowHigh ? 0 : bytesB[i]);
-            output[i] = uint8_t(uint16_t(bytesA[i] * rest + bytesB[i] * t) >> 8 | outside);
-        }
-        vm.WriteBytes(dst, output);
+        uint16_t q0 = uint16_t(packed), q1 = uint16_t(packed >> 16);
+        uint8_t* outPtr = vm.Bytes(dst, totalBytes);
+        const uint8_t* aPtr = vm.Bytes(pa, totalBytes);
+        const uint8_t* bPtr = vm.Bytes(pb, totalBytes);
+        const uint8_t* mPtr = vm.Bytes(pm, totalBytes);
+        auto level = Simd::Best();
+        ParallelRows::For(pixels, pixels, [&](int first, int last) {
+            int off = first * 4, count = (last - first) * 4;
+            VectorRows::RuleWipe(level, outPtr + off, aPtr + off, bPtr + off, mPtr + off, count, low, high, start, q0, q1);
+        });
     };
     RegisterNative({"5A3FAD758A876FE96A7F5B31B97E9D27CEF8C1D4", "0493BD7B4F8D747B0470A7B98BCF1DF1F15FB3DE"}, "rule wipe",
                    [ruleWipe](ScnVm& vm, ScnContext& c, const ScnNativeArgs& a) { ruleWipe(vm, c, a, 360000); });

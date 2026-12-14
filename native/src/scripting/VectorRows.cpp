@@ -1670,6 +1670,94 @@ void Blur32ColumnsRun(Simd::Level level, uint8_t* const* rows, int lanes, int h,
         Blur32ColumnsPlain(rows, done, lanes - done, h, r);
 }
 
+void RuleWipePlain(uint8_t* out, const uint8_t* a, const uint8_t* b, const uint8_t* mask, int bytes, int16_t low, int16_t high, uint16_t start,
+                   uint16_t q0, uint16_t q1)
+{
+    uint16_t q[2] = {q0, q1};
+    for (int i = 0; i < bytes; i++)
+    {
+        int16_t m = int16_t(mask[i]);
+        bool aboveLow = m > low, belowHigh = high > m, between = aboveLow && belowHigh;
+        int t = between ? (uint16_t(uint16_t(m - start) * q[i & 1]) >> 8) & 0xFF : 0;
+        int rest = between ? uint16_t(-t) & 0xFF : 0;
+        int outside = (aboveLow ? 0 : a[i]) | (belowHigh ? 0 : b[i]);
+        out[i] = uint8_t(uint16_t(a[i] * rest + b[i] * t) >> 8 | outside);
+    }
+}
+
+#ifdef OPENSHIINA_VECTORS
+
+/// rule wipe L / 2 bytes at a time in native L-byte 16-bit vectors (8 bytes per 128-bit register
+/// on SSE2 / NEON, 16 bytes per 256-bit register on AVX2), keeping the x86 code's signed 16-bit
+/// comparisons (pcmpgtw), 16-bit wrapping products, and alternating even/odd byte quotient pair.
+template <int L>
+[[gnu::always_inline]] inline int RuleWipeVectors(uint8_t* out, const uint8_t* a, const uint8_t* b, const uint8_t* mask, int bytes, int16_t low,
+                                                  int16_t high, uint16_t start, uint16_t q0, uint16_t q1)
+{
+    constexpr int Step = L / 2;
+    using Half = typename Simd::Lanes<L>::Half;
+    using U16 = typename Simd::Lanes<L>::U16;
+    typedef int16_t I16 __attribute__((vector_size(L)));
+    uint16_t qInit[Step];
+    for (int k = 0; k < Step; k++)
+        qInit[k] = (k & 1) != 0 ? q1 : q0;
+    U16 qVec;
+    std::memcpy(&qVec, qInit, L);
+    U16 zero = {};
+    int p = 0;
+    for (; p + Step <= bytes; p += Step)
+    {
+        Half va, vb, vm;
+        std::memcpy(&va, a + p, Step);
+        std::memcpy(&vb, b + p, Step);
+        std::memcpy(&vm, mask + p, Step);
+        I16 m = __builtin_convertvector(vm, I16);
+        I16 aboveLow = m > low;
+        I16 belowHigh = high > m;
+        U16 uAbove = (U16)aboveLow;
+        U16 uBelow = (U16)belowHigh;
+        U16 uBetween = uAbove & uBelow;
+        U16 prod = ((U16)m - start) * qVec;
+        U16 t = (prod >> 8) & uBetween;
+        U16 rest = (zero - t) & uint16_t(0xFF);
+        U16 wa = __builtin_convertvector(va, U16);
+        U16 wb = __builtin_convertvector(vb, U16);
+        U16 outside = (wa & ~uAbove) | (wb & ~uBelow);
+        U16 blended = (wa * rest + wb * t) >> 8;
+        Half res = __builtin_convertvector(blended | outside, Half);
+        std::memcpy(out + p, &res, Step);
+    }
+    return p;
+}
+
+#ifdef OPENSHIINA_AVX2
+[[gnu::target("avx2")]] int RuleWipeAvx2(uint8_t* out, const uint8_t* a, const uint8_t* b, const uint8_t* mask, int bytes, int16_t low, int16_t high,
+                                         uint16_t start, uint16_t q0, uint16_t q1)
+{
+    return RuleWipeVectors<32>(out, a, b, mask, bytes, low, high, start, q0, q1);
+}
+#endif
+
+#endif
+
+void RuleWipeRun(Simd::Level level, uint8_t* out, const uint8_t* a, const uint8_t* b, const uint8_t* mask, int bytes, int16_t low, int16_t high,
+                 uint16_t start, uint16_t q0, uint16_t q1)
+{
+    int done = 0;
+#ifdef OPENSHIINA_AVX2
+    if (level == Simd::Level::Avx2)
+        done = RuleWipeAvx2(out, a, b, mask, bytes, low, high, start, q0, q1);
+    else
+#endif
+#ifdef OPENSHIINA_VECTORS
+        if (level != Simd::Level::Plain)
+        done = RuleWipeVectors<16>(out, a, b, mask, bytes, low, high, start, q0, q1);
+#endif
+    (void)level;
+    if (done < bytes)
+        RuleWipePlain(out + done, a + done, b + done, mask + done, bytes - done, low, high, start, q0, q1);
+}
+
 } // namespace
 
 void Blur32Rows(Simd::Level level, const uint8_t* const* srcs, uint8_t* const* dsts, int rows, int n, int r)
@@ -1733,6 +1821,24 @@ void Blur32Columns(Simd::Level level, uint8_t* const* rows, int lanes, int h, in
             Differs("blur32 columns", level, lanes * h);
             for (int y = 0; y < h; y++)
                 std::memcpy(rows[y], pRows[size_t(y)], size_t(lanes));
+        }
+    }
+}
+
+void RuleWipe(Simd::Level level, uint8_t* out, const uint8_t* a, const uint8_t* b, const uint8_t* mask, int bytes, int16_t low, int16_t high,
+              uint16_t start, uint16_t q0, uint16_t q1)
+{
+    if (bytes <= 0)
+        return;
+    RuleWipeRun(level, out, a, b, mask, bytes, low, high, start, q0, q1);
+    if (Verify() && level != Simd::Level::Plain)
+    {
+        std::vector<uint8_t> plain(static_cast<size_t>(bytes));
+        RuleWipePlain(plain.data(), a, b, mask, bytes, low, high, start, q0, q1);
+        if (std::memcmp(plain.data(), out, plain.size()) != 0)
+        {
+            Differs("rule wipe", level, bytes);
+            std::memcpy(out, plain.data(), plain.size());
         }
     }
 }

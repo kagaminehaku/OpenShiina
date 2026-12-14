@@ -110,4 +110,9 @@ void Blur32Rows(Simd::Level level, const uint8_t* const* srcs, uint8_t* const* d
 /// lanes bytes), in place, through the tent filter of radius r (r > 0).
 void Blur32Columns(Simd::Level level, uint8_t* const* rows, int lanes, int h, int r);
 
+/// rule wipe (ScnVm.NativeRoutines.cpp): blends bytes bytes of a and b into out by mask using
+/// low, high, start and the alternating quotient pair (q0 for even bytes, q1 for odd).
+void RuleWipe(Simd::Level level, uint8_t* out, const uint8_t* a, const uint8_t* b, const uint8_t* mask, int bytes, int16_t low, int16_t high,
+              uint16_t start, uint16_t q0, uint16_t q1);
+
 } // namespace openshiina::scripting::VectorRows

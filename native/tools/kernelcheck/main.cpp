@@ -308,6 +308,45 @@ int main(int argc, char** argv)
                 VectorRows::Blur32Columns(level, gRows.data(), lanes, h, r);
                 Report("blur32 columns", level, run, want, got);
             }
+            // rule wipe: lengths 1..2850 (including odd), edge spans (1, 2, 255, 256, 300, negative),
+            // edge from (negative, 0, large), and arbitrary 16-bit parameters
+            {
+                int rwBytes = run % 13 == 0 ? int(Next() % 2850 + 1) : int(Next() % 97 + 1);
+                std::vector<uint8_t> ra(static_cast<size_t>(rwBytes)), rb(static_cast<size_t>(rwBytes)), rm(static_cast<size_t>(rwBytes));
+                Fill(ra);
+                Fill(rb);
+                Fill(rm);
+                int16_t low, high;
+                uint16_t start, q0, q1;
+                if (run % 5 == 0)
+                {
+                    low = int16_t(Next());
+                    high = int16_t(Next());
+                    start = uint16_t(Next());
+                    q0 = uint16_t(Next());
+                    q1 = uint16_t(Next());
+                }
+                else
+                {
+                    static constexpr int Spans[] = {1, 2, 3, 16, 64, 128, 255, 256, 300, -1, -16, -256};
+                    static constexpr int Froms[] = {-300, -16, -1, 0, 1, 127, 255, 256, 32760, 40000};
+                    int span = (Next() & 1) != 0 ? Spans[Next() % (sizeof(Spans) / sizeof(Spans[0]))] : int(Next() % 512) - 255;
+                    if (span == 0)
+                        span = 1;
+                    int from = (Next() & 1) != 0 ? Froms[Next() % (sizeof(Froms) / sizeof(Froms[0]))] : int(Next() % 1024) - 512;
+                    low = int16_t(std::max(from, 0));
+                    high = int16_t(from + span);
+                    start = uint16_t(from);
+                    uint32_t quotient = 0x10000u / uint32_t(span), packed = quotient << 16 | quotient;
+                    q0 = uint16_t(packed);
+                    q1 = uint16_t(packed >> 16);
+                }
+                want.assign(static_cast<size_t>(rwBytes), 0);
+                got.assign(static_cast<size_t>(rwBytes), 0);
+                VectorRows::RuleWipe(Simd::Level::Plain, want.data(), ra.data(), rb.data(), rm.data(), rwBytes, low, high, start, q0, q1);
+                VectorRows::RuleWipe(level, got.data(), ra.data(), rb.data(), rm.data(), rwBytes, low, high, start, q0, q1);
+                Report("rule wipe", level, run, want, got);
+            }
         }
     }
     std::printf("%d cases: %s\n", cases, s_failed == 0 ? "every byte the same" : (std::to_string(s_failed) + " differed").c_str());
