@@ -9,6 +9,10 @@
 #include <cstring>
 #include <string_view>
 
+#if defined(__aarch64__)
+#include <arm_neon.h>
+#endif
+
 namespace openshiina::scripting {
 
 namespace Simd {
@@ -1237,7 +1241,7 @@ void Blur32ColumnsPlain(uint8_t* const* rows, int firstLane, int lanes, int h, i
     }
 }
 
-#ifdef OPENSHIINA_VECTORS
+#if defined(OPENSHIINA_VECTORS) && !defined(__aarch64__)
 
 [[gnu::always_inline]] inline void Blur32LineVectors16(const uint8_t* src, int n, int r, uint8_t* dst, std::vector<int32_t>& ring)
 {
@@ -1627,6 +1631,227 @@ template <int L>
 
 #endif
 
+#if defined(__aarch64__)
+/// ARM64 NEON horizontal pass: 4 rows at a time in 12 persistent NEON registers (s1/s2/s3), no ring
+/// buffer (copies a source row only when overlapping a destination row), and 16-byte loads/stores
+/// across the branchless interior [r, n - r - 1).
+void Blur32RowsNeon(const uint8_t* const* srcs, uint8_t* const* dsts, int rows, int n, int r)
+{
+    float scale = 256.0f / float((r + 1) * (r + 1) * 255 + 1);
+    float32x4_t vscale = vdupq_n_f32(scale);
+    int32x4_t v255 = vdupq_n_s32(255);
+    int32x4_t vs2Mul = vdupq_n_s32(r + 1);
+    int32x4_t vs1Mul = vdupq_n_s32((r + 1) * (r + 2) / 2);
+    size_t rowBytes = size_t(n) * 4;
+    auto overlaps = [rowBytes](const uint8_t* a, const uint8_t* b) {
+        uintptr_t ua = reinterpret_cast<uintptr_t>(a);
+        uintptr_t ub = reinterpret_cast<uintptr_t>(b);
+        return ua < ub + rowBytes && ub < ua + rowBytes;
+    };
+    auto loadPx = [](const uint8_t* p) -> int32x4_t {
+        uint32_t v;
+        std::memcpy(&v, p, 4);
+        uint8x8_t b = vreinterpret_u8_u32(vdup_n_u32(v));
+        return vreinterpretq_s32_u32(vmovl_u16(vget_low_u16(vmovl_u8(b))));
+    };
+    auto storePx = [vscale, v255](uint8_t* dst, int32x4_t s1) {
+        int32x4_t q = vminq_s32(vcvtq_s32_f32(vmulq_f32(vcvtq_f32_s32(s1), vscale)), v255);
+        int16x4_t p16 = vmovn_s32(q);
+        uint8x8_t p8 = vreinterpret_u8_s8(vmovn_s16(vcombine_s16(p16, p16)));
+        uint32_t out = vget_lane_u32(vreinterpret_u32_u8(p8), 0);
+        std::memcpy(dst, &out, 4);
+    };
+    auto stepPx = [](int32x4_t& s1, int32x4_t& s2, int32x4_t& s3, int32x4_t lv, int32x4_t tp, int32x4_t in) {
+        s1 = vsubq_s32(s1, s2);
+        s2 = vsubq_s32(s2, lv);
+        s3 = vaddq_s32(s3, in);
+        s1 = vaddq_s32(s1, s3);
+        s2 = vaddq_s32(s2, tp);
+        s3 = vsubq_s32(s3, tp);
+    };
+    auto stepHalf = [](int32x4_t& s1, int32x4_t& s2, int32x4_t& s3, int16x4_t lv, int16x4_t tp, int16x4_t in) {
+        int16x4_t d = vsub_s16(tp, lv);
+        s1 = vsubq_s32(s1, s2);
+        s2 = vaddw_s16(s2, d);
+        s3 = vaddw_s16(s3, in);
+        s1 = vaddq_s32(s1, s3);
+        s3 = vsubw_s16(s3, tp);
+    };
+    auto quant1 = [vscale, v255](int32x4_t s1) -> int32x4_t {
+        return vminq_s32(vcvtq_s32_f32(vmulq_f32(vcvtq_f32_s32(s1), vscale)), v255);
+    };
+
+    std::vector<uint8_t> copyBuf;
+    int midStart = std::min(r, n);
+    int midEnd = std::max(midStart, n - r - 1);
+    int row = 0;
+    for (; row + 4 <= rows; row += 4)
+    {
+        const uint8_t* s[4];
+        uint8_t* d[4];
+        for (int k = 0; k < 4; k++)
+        {
+            s[k] = srcs[row + k];
+            d[k] = dsts[row + k];
+        }
+        bool needCopy[4] = {};
+        int copies = 0;
+        for (int k = 0; k < 4; k++)
+            for (int j = 0; j < 4; j++)
+                if (overlaps(s[k], d[j]))
+                {
+                    needCopy[k] = true;
+                    copies++;
+                    break;
+                }
+        if (copies > 0)
+        {
+            if (copyBuf.size() < size_t(copies) * rowBytes)
+                copyBuf.resize(size_t(copies) * rowBytes);
+            int slot = 0;
+            for (int k = 0; k < 4; k++)
+                if (needCopy[k])
+                {
+                    uint8_t* buf = copyBuf.data() + size_t(slot++) * rowBytes;
+                    std::memcpy(buf, s[k], rowBytes);
+                    s[k] = buf;
+                }
+        }
+
+        int32x4_t s1_0, s1_1, s1_2, s1_3;
+        int32x4_t s2_0, s2_1, s2_2, s2_3;
+        int32x4_t s3_0 = vdupq_n_s32(0), s3_1 = vdupq_n_s32(0), s3_2 = vdupq_n_s32(0), s3_3 = vdupq_n_s32(0);
+        {
+            int32x4_t f0 = loadPx(s[0]), f1 = loadPx(s[1]), f2 = loadPx(s[2]), f3 = loadPx(s[3]);
+            s1_0 = vmulq_s32(f0, vs1Mul); s1_1 = vmulq_s32(f1, vs1Mul);
+            s1_2 = vmulq_s32(f2, vs1Mul); s1_3 = vmulq_s32(f3, vs1Mul);
+            s2_0 = vmulq_s32(f0, vs2Mul); s2_1 = vmulq_s32(f1, vs2Mul);
+            s2_2 = vmulq_s32(f2, vs2Mul); s2_3 = vmulq_s32(f3, vs2Mul);
+        }
+        for (int j = 1; j <= r; j++)
+        {
+            size_t off = size_t(std::min(j, n - 1)) * 4;
+            int32x4_t w = vdupq_n_s32(r + 1 - j);
+            int32x4_t v0 = loadPx(s[0] + off), v1 = loadPx(s[1] + off), v2 = loadPx(s[2] + off), v3 = loadPx(s[3] + off);
+            s3_0 = vaddq_s32(s3_0, v0); s1_0 = vmlaq_s32(s1_0, v0, w);
+            s3_1 = vaddq_s32(s3_1, v1); s1_1 = vmlaq_s32(s1_1, v1, w);
+            s3_2 = vaddq_s32(s3_2, v2); s1_2 = vmlaq_s32(s1_2, v2, w);
+            s3_3 = vaddq_s32(s3_3, v3); s1_3 = vmlaq_s32(s1_3, v3, w);
+        }
+
+        int x = 0;
+        for (; x < midStart; x++)
+        {
+            size_t oOut = size_t(x) * 4;
+            size_t oTp = size_t(std::min(x + 1, n - 1)) * 4;
+            size_t oIn = size_t(std::min(x + r + 1, n - 1)) * 4;
+            storePx(d[0] + oOut, s1_0); storePx(d[1] + oOut, s1_1);
+            storePx(d[2] + oOut, s1_2); storePx(d[3] + oOut, s1_3);
+            stepPx(s1_0, s2_0, s3_0, loadPx(s[0]), loadPx(s[0] + oTp), loadPx(s[0] + oIn));
+            stepPx(s1_1, s2_1, s3_1, loadPx(s[1]), loadPx(s[1] + oTp), loadPx(s[1] + oIn));
+            stepPx(s1_2, s2_2, s3_2, loadPx(s[2]), loadPx(s[2] + oTp), loadPx(s[2] + oIn));
+            stepPx(s1_3, s2_3, s3_3, loadPx(s[3]), loadPx(s[3] + oTp), loadPx(s[3] + oIn));
+        }
+
+        // Branchless interior: 4 pixels (16 bytes) at a time with 16-byte loads and stores across 4 rows
+        for (; x + 4 <= midEnd; x += 4)
+        {
+            size_t oLv = size_t(x - r) * 4;
+            size_t oTp = size_t(x + 1) * 4;
+            size_t oIn = size_t(x + r + 1) * 4;
+            auto doTwoRows = [&](const uint8_t* sa, const uint8_t* sb, uint8_t* da, uint8_t* db,
+                                 int32x4_t& a1, int32x4_t& a2, int32x4_t& a3,
+                                 int32x4_t& b1, int32x4_t& b2, int32x4_t& b3) {
+                uint8x16_t lvA = vld1q_u8(sa + oLv), tpA = vld1q_u8(sa + oTp), inA = vld1q_u8(sa + oIn);
+                uint8x16_t lvB = vld1q_u8(sb + oLv), tpB = vld1q_u8(sb + oTp), inB = vld1q_u8(sb + oIn);
+
+                int16x8_t lvAlo = vreinterpretq_s16_u16(vmovl_u8(vget_low_u8(lvA)));
+                int16x8_t tpAlo = vreinterpretq_s16_u16(vmovl_u8(vget_low_u8(tpA)));
+                int16x8_t inAlo = vreinterpretq_s16_u16(vmovl_u8(vget_low_u8(inA)));
+                int16x8_t lvBlo = vreinterpretq_s16_u16(vmovl_u8(vget_low_u8(lvB)));
+                int16x8_t tpBlo = vreinterpretq_s16_u16(vmovl_u8(vget_low_u8(tpB)));
+                int16x8_t inBlo = vreinterpretq_s16_u16(vmovl_u8(vget_low_u8(inB)));
+
+                int32x4_t qa0 = quant1(a1), qb0 = quant1(b1);
+                stepHalf(a1, a2, a3, vget_low_s16(lvAlo), vget_low_s16(tpAlo), vget_low_s16(inAlo));
+                stepHalf(b1, b2, b3, vget_low_s16(lvBlo), vget_low_s16(tpBlo), vget_low_s16(inBlo));
+                int32x4_t qa1 = quant1(a1), qb1 = quant1(b1);
+                stepHalf(a1, a2, a3, vget_high_s16(lvAlo), vget_high_s16(tpAlo), vget_high_s16(inAlo));
+                stepHalf(b1, b2, b3, vget_high_s16(lvBlo), vget_high_s16(tpBlo), vget_high_s16(inBlo));
+                int16x8_t paLo = vmovn_high_s32(vmovn_s32(qa0), qa1);
+                int16x8_t pbLo = vmovn_high_s32(vmovn_s32(qb0), qb1);
+
+                int16x8_t lvAhi = vreinterpretq_s16_u16(vmovl_high_u8(lvA));
+                int16x8_t tpAhi = vreinterpretq_s16_u16(vmovl_high_u8(tpA));
+                int16x8_t inAhi = vreinterpretq_s16_u16(vmovl_high_u8(inA));
+                int16x8_t lvBhi = vreinterpretq_s16_u16(vmovl_high_u8(lvB));
+                int16x8_t tpBhi = vreinterpretq_s16_u16(vmovl_high_u8(tpB));
+                int16x8_t inBhi = vreinterpretq_s16_u16(vmovl_high_u8(inB));
+
+                int32x4_t qa2 = quant1(a1), qb2 = quant1(b1);
+                stepHalf(a1, a2, a3, vget_low_s16(lvAhi), vget_low_s16(tpAhi), vget_low_s16(inAhi));
+                stepHalf(b1, b2, b3, vget_low_s16(lvBhi), vget_low_s16(tpBhi), vget_low_s16(inBhi));
+                int32x4_t qa3 = quant1(a1), qb3 = quant1(b1);
+                stepHalf(a1, a2, a3, vget_high_s16(lvAhi), vget_high_s16(tpAhi), vget_high_s16(inAhi));
+                stepHalf(b1, b2, b3, vget_high_s16(lvBhi), vget_high_s16(tpBhi), vget_high_s16(inBhi));
+                int16x8_t paHi = vmovn_high_s32(vmovn_s32(qa2), qa3);
+                int16x8_t pbHi = vmovn_high_s32(vmovn_s32(qb2), qb3);
+
+                vst1q_u8(da + size_t(x) * 4, vreinterpretq_u8_s8(vmovn_high_s16(vmovn_s16(paLo), paHi)));
+                vst1q_u8(db + size_t(x) * 4, vreinterpretq_u8_s8(vmovn_high_s16(vmovn_s16(pbLo), pbHi)));
+            };
+            doTwoRows(s[0], s[1], d[0], d[1], s1_0, s2_0, s3_0, s1_1, s2_1, s3_1);
+            doTwoRows(s[2], s[3], d[2], d[3], s1_2, s2_2, s3_2, s1_3, s2_3, s3_3);
+        }
+
+        for (; x < n; x++)
+        {
+            size_t oOut = size_t(x) * 4;
+            size_t oLv = size_t(std::max(x - r, 0)) * 4;
+            size_t oTp = size_t(std::min(x + 1, n - 1)) * 4;
+            size_t oIn = size_t(std::min(x + r + 1, n - 1)) * 4;
+            storePx(d[0] + oOut, s1_0); storePx(d[1] + oOut, s1_1);
+            storePx(d[2] + oOut, s1_2); storePx(d[3] + oOut, s1_3);
+            stepPx(s1_0, s2_0, s3_0, loadPx(s[0] + oLv), loadPx(s[0] + oTp), loadPx(s[0] + oIn));
+            stepPx(s1_1, s2_1, s3_1, loadPx(s[1] + oLv), loadPx(s[1] + oTp), loadPx(s[1] + oIn));
+            stepPx(s1_2, s2_2, s3_2, loadPx(s[2] + oLv), loadPx(s[2] + oTp), loadPx(s[2] + oIn));
+            stepPx(s1_3, s2_3, s3_3, loadPx(s[3] + oLv), loadPx(s[3] + oTp), loadPx(s[3] + oIn));
+        }
+    }
+
+    for (; row < rows; row++)
+    {
+        const uint8_t* s = srcs[row];
+        uint8_t* d = dsts[row];
+        if (overlaps(s, d))
+        {
+            if (copyBuf.size() < rowBytes)
+                copyBuf.resize(rowBytes);
+            std::memcpy(copyBuf.data(), s, rowBytes);
+            s = copyBuf.data();
+        }
+        int32x4_t f0 = loadPx(s);
+        int32x4_t s1 = vmulq_s32(f0, vs1Mul);
+        int32x4_t s2 = vmulq_s32(f0, vs2Mul);
+        int32x4_t s3 = vdupq_n_s32(0);
+        for (int j = 1; j <= r; j++)
+        {
+            int32x4_t v = loadPx(s + size_t(std::min(j, n - 1)) * 4);
+            s3 = vaddq_s32(s3, v);
+            s1 = vmlaq_s32(s1, v, vdupq_n_s32(r + 1 - j));
+        }
+        for (int x = 0; x < n; x++)
+        {
+            size_t oLv = size_t(std::max(x - r, 0)) * 4;
+            size_t oTp = size_t(std::min(x + 1, n - 1)) * 4;
+            size_t oIn = size_t(std::min(x + r + 1, n - 1)) * 4;
+            storePx(d + size_t(x) * 4, s1);
+            stepPx(s1, s2, s3, loadPx(s + oLv), loadPx(s + oTp), loadPx(s + oIn));
+        }
+    }
+}
+#endif
+
 void Blur32RowsRun(Simd::Level level, const uint8_t* const* srcs, uint8_t* const* dsts, int rows, int n, int r)
 {
     if (BlurSumsInRange(r))
@@ -1638,7 +1863,13 @@ void Blur32RowsRun(Simd::Level level, const uint8_t* const* srcs, uint8_t* const
             return;
         }
 #endif
-#ifdef OPENSHIINA_VECTORS
+#if defined(__aarch64__)
+        if (level != Simd::Level::Plain)
+        {
+            Blur32RowsNeon(srcs, dsts, rows, n, r);
+            return;
+        }
+#elif defined(OPENSHIINA_VECTORS)
         if (level != Simd::Level::Plain)
         {
             Blur32RowsVectors16(srcs, dsts, rows, n, r);
@@ -1650,6 +1881,385 @@ void Blur32RowsRun(Simd::Level level, const uint8_t* const* srcs, uint8_t* const
     Blur32RowsPlain(srcs, dsts, rows, n, r);
 }
 
+#if defined(__aarch64__)
+/// ARM64 NEON vertical pass for r <= 255: s2 and s3 fit in uint16_t ((r + 1) * 255 <= 65280), so a
+/// 32-byte strip keeps all 8 u32x4 s1 and 8 u16x8 s2/s3 accumulators in 16 NEON registers across
+/// the full column height with zero stack spills and only two passes per 64-byte band.
+int Blur32ColumnsNeonU16(uint8_t* const* rows, int lanes, int h, int r)
+{
+    int done = (lanes / 16) * 16;
+    if (done == 0)
+        return 0;
+    int size = 2 * r + 1;
+    float scale = 256.0f / float((r + 1) * (r + 1) * 255 + 1);
+    float32x4_t vscale = vdupq_n_f32(scale);
+    int32x4_t v255 = vdupq_n_s32(255);
+    uint16x8_t vs2Mul = vdupq_n_u16(uint16_t(r + 1));
+    uint32x4_t vs1Mul = vdupq_n_u32(uint32_t((r + 1) * (r + 2) / 2));
+    alignas(16) uint8_t smallRing[64 * 32];
+    std::vector<uint8_t> bigRing;
+    uint8_t* ringData = smallRing;
+    if (size > 64)
+    {
+        bigRing.resize(size_t(size) * 32);
+        ringData = bigRing.data();
+    }
+
+    int base = 0;
+    for (; base + 32 <= done; base += 32)
+    {
+        uint8x16_t b0a = vld1q_u8(rows[0] + base);
+        uint8x16_t b0b = vld1q_u8(rows[0] + base + 16);
+        for (int k = 0; k <= r; k++)
+        {
+            vst1q_u8(ringData + size_t(k) * 32, b0a);
+            vst1q_u8(ringData + size_t(k) * 32 + 16, b0b);
+        }
+        uint16x8_t u0 = vmovl_u8(vget_low_u8(b0a));
+        uint16x8_t u1 = vmovl_high_u8(b0a);
+        uint16x8_t u2 = vmovl_u8(vget_low_u8(b0b));
+        uint16x8_t u3 = vmovl_high_u8(b0b);
+        uint32x4_t s1_0 = vmulq_u32(vmovl_u16(vget_low_u16(u0)), vs1Mul);
+        uint32x4_t s1_1 = vmulq_u32(vmovl_high_u16(u0), vs1Mul);
+        uint32x4_t s1_2 = vmulq_u32(vmovl_u16(vget_low_u16(u1)), vs1Mul);
+        uint32x4_t s1_3 = vmulq_u32(vmovl_high_u16(u1), vs1Mul);
+        uint32x4_t s1_4 = vmulq_u32(vmovl_u16(vget_low_u16(u2)), vs1Mul);
+        uint32x4_t s1_5 = vmulq_u32(vmovl_high_u16(u2), vs1Mul);
+        uint32x4_t s1_6 = vmulq_u32(vmovl_u16(vget_low_u16(u3)), vs1Mul);
+        uint32x4_t s1_7 = vmulq_u32(vmovl_high_u16(u3), vs1Mul);
+        uint16x8_t s2_0 = vmulq_u16(u0, vs2Mul), s2_1 = vmulq_u16(u1, vs2Mul);
+        uint16x8_t s2_2 = vmulq_u16(u2, vs2Mul), s2_3 = vmulq_u16(u3, vs2Mul);
+        uint16x8_t s3_0 = vdupq_n_u16(0), s3_1 = vdupq_n_u16(0);
+        uint16x8_t s3_2 = vdupq_n_u16(0), s3_3 = vdupq_n_u16(0);
+
+        int last = 0;
+        for (int j = 1; j <= r; j++)
+        {
+            if (j <= h - 1)
+                last = j;
+            uint8x16_t ba = vld1q_u8(rows[last] + base);
+            uint8x16_t bb = vld1q_u8(rows[last] + base + 16);
+            vst1q_u8(ringData + size_t(r + j) * 32, ba);
+            vst1q_u8(ringData + size_t(r + j) * 32 + 16, bb);
+            uint16x8_t a0 = vmovl_u8(vget_low_u8(ba)), a1 = vmovl_high_u8(ba);
+            uint16x8_t a2 = vmovl_u8(vget_low_u8(bb)), a3 = vmovl_high_u8(bb);
+            uint16x4_t w16 = vdup_n_u16(uint16_t(r + 1 - j));
+            uint16x8_t w16q = vcombine_u16(w16, w16);
+            s3_0 = vaddq_u16(s3_0, a0); s3_1 = vaddq_u16(s3_1, a1);
+            s3_2 = vaddq_u16(s3_2, a2); s3_3 = vaddq_u16(s3_3, a3);
+            s1_0 = vmlal_u16(s1_0, vget_low_u16(a0), w16); s1_1 = vmlal_high_u16(s1_1, a0, w16q);
+            s1_2 = vmlal_u16(s1_2, vget_low_u16(a1), w16); s1_3 = vmlal_high_u16(s1_3, a1, w16q);
+            s1_4 = vmlal_u16(s1_4, vget_low_u16(a2), w16); s1_5 = vmlal_high_u16(s1_5, a2, w16q);
+            s1_6 = vmlal_u16(s1_6, vget_low_u16(a3), w16); s1_7 = vmlal_high_u16(s1_7, a3, w16q);
+        }
+
+        last = std::min(r, h - 1);
+        int head = r;
+        for (int y = 0; y < h; y++)
+        {
+            int leave = head - r;
+            if (leave < 0)
+                leave += size;
+            head++;
+            if (last < h - 1)
+                last++;
+            if (head >= size)
+                head = 0;
+            const uint8_t* inRow = rows[last] + base;
+            uint8_t* output = rows[y] + base;
+            uint8_t* ringLeave = ringData + size_t(leave) * 32;
+            const uint8_t* ringHead = ringData + size_t(head) * 32;
+
+            uint8x16_t inA = vld1q_u8(inRow), inB = vld1q_u8(inRow + 16);
+            uint8x16_t lvA = vld1q_u8(ringLeave), lvB = vld1q_u8(ringLeave + 16);
+            uint8x16_t tpA = vld1q_u8(ringHead), tpB = vld1q_u8(ringHead + 16);
+            vst1q_u8(ringLeave, inA);
+            vst1q_u8(ringLeave + 16, inB);
+
+            int32x4_t q0 = vminq_s32(vcvtq_s32_f32(vmulq_f32(vcvtq_f32_u32(s1_0), vscale)), v255);
+            int32x4_t q1 = vminq_s32(vcvtq_s32_f32(vmulq_f32(vcvtq_f32_u32(s1_1), vscale)), v255);
+            int32x4_t q2 = vminq_s32(vcvtq_s32_f32(vmulq_f32(vcvtq_f32_u32(s1_2), vscale)), v255);
+            int32x4_t q3 = vminq_s32(vcvtq_s32_f32(vmulq_f32(vcvtq_f32_u32(s1_3), vscale)), v255);
+            int16x8_t pA0 = vmovn_high_s32(vmovn_s32(q0), q1);
+            int16x8_t pA1 = vmovn_high_s32(vmovn_s32(q2), q3);
+            vst1q_u8(output, vreinterpretq_u8_s8(vmovn_high_s16(vmovn_s16(pA0), pA1)));
+
+            int32x4_t q4 = vminq_s32(vcvtq_s32_f32(vmulq_f32(vcvtq_f32_u32(s1_4), vscale)), v255);
+            int32x4_t q5 = vminq_s32(vcvtq_s32_f32(vmulq_f32(vcvtq_f32_u32(s1_5), vscale)), v255);
+            int32x4_t q6 = vminq_s32(vcvtq_s32_f32(vmulq_f32(vcvtq_f32_u32(s1_6), vscale)), v255);
+            int32x4_t q7 = vminq_s32(vcvtq_s32_f32(vmulq_f32(vcvtq_f32_u32(s1_7), vscale)), v255);
+            int16x8_t pB0 = vmovn_high_s32(vmovn_s32(q4), q5);
+            int16x8_t pB1 = vmovn_high_s32(vmovn_s32(q6), q7);
+            vst1q_u8(output + 16, vreinterpretq_u8_s8(vmovn_high_s16(vmovn_s16(pB0), pB1)));
+
+            // First 16 bytes
+            {
+                uint16x8_t in0 = vmovl_u8(vget_low_u8(inA)), in1 = vmovl_high_u8(inA);
+                uint16x8_t lv0 = vmovl_u8(vget_low_u8(lvA)), lv1 = vmovl_high_u8(lvA);
+                uint16x8_t tp0 = vmovl_u8(vget_low_u8(tpA)), tp1 = vmovl_high_u8(tpA);
+                s1_0 = vsubw_u16(s1_0, vget_low_u16(s2_0)); s1_1 = vsubw_high_u16(s1_1, s2_0);
+                s1_2 = vsubw_u16(s1_2, vget_low_u16(s2_1)); s1_3 = vsubw_high_u16(s1_3, s2_1);
+                s2_0 = vaddq_u16(vsubq_u16(s2_0, lv0), tp0);
+                s2_1 = vaddq_u16(vsubq_u16(s2_1, lv1), tp1);
+                s3_0 = vaddq_u16(s3_0, in0);
+                s3_1 = vaddq_u16(s3_1, in1);
+                s1_0 = vaddw_u16(s1_0, vget_low_u16(s3_0)); s1_1 = vaddw_high_u16(s1_1, s3_0);
+                s1_2 = vaddw_u16(s1_2, vget_low_u16(s3_1)); s1_3 = vaddw_high_u16(s1_3, s3_1);
+                s3_0 = vsubq_u16(s3_0, tp0);
+                s3_1 = vsubq_u16(s3_1, tp1);
+            }
+            // Next 16 bytes
+            {
+                uint16x8_t in2 = vmovl_u8(vget_low_u8(inB)), in3 = vmovl_high_u8(inB);
+                uint16x8_t lv2 = vmovl_u8(vget_low_u8(lvB)), lv3 = vmovl_high_u8(lvB);
+                uint16x8_t tp2 = vmovl_u8(vget_low_u8(tpB)), tp3 = vmovl_high_u8(tpB);
+                s1_4 = vsubw_u16(s1_4, vget_low_u16(s2_2)); s1_5 = vsubw_high_u16(s1_5, s2_2);
+                s1_6 = vsubw_u16(s1_6, vget_low_u16(s2_3)); s1_7 = vsubw_high_u16(s1_7, s2_3);
+                s2_2 = vaddq_u16(vsubq_u16(s2_2, lv2), tp2);
+                s2_3 = vaddq_u16(vsubq_u16(s2_3, lv3), tp3);
+                s3_2 = vaddq_u16(s3_2, in2);
+                s3_3 = vaddq_u16(s3_3, in3);
+                s1_4 = vaddw_u16(s1_4, vget_low_u16(s3_2)); s1_5 = vaddw_high_u16(s1_5, s3_2);
+                s1_6 = vaddw_u16(s1_6, vget_low_u16(s3_3)); s1_7 = vaddw_high_u16(s1_7, s3_3);
+                s3_2 = vsubq_u16(s3_2, tp2);
+                s3_3 = vsubq_u16(s3_3, tp3);
+            }
+        }
+    }
+    if (base < done)
+    {
+        uint8x16_t b0 = vld1q_u8(rows[0] + base);
+        for (int k = 0; k <= r; k++)
+            vst1q_u8(ringData + size_t(k) * 16, b0);
+        uint16x8_t u0 = vmovl_u8(vget_low_u8(b0)), u1 = vmovl_high_u8(b0);
+        uint32x4_t s1_0 = vmulq_u32(vmovl_u16(vget_low_u16(u0)), vs1Mul);
+        uint32x4_t s1_1 = vmulq_u32(vmovl_high_u16(u0), vs1Mul);
+        uint32x4_t s1_2 = vmulq_u32(vmovl_u16(vget_low_u16(u1)), vs1Mul);
+        uint32x4_t s1_3 = vmulq_u32(vmovl_high_u16(u1), vs1Mul);
+        uint16x8_t s2_0 = vmulq_u16(u0, vs2Mul), s2_1 = vmulq_u16(u1, vs2Mul);
+        uint16x8_t s3_0 = vdupq_n_u16(0), s3_1 = vdupq_n_u16(0);
+        int last = 0;
+        for (int j = 1; j <= r; j++)
+        {
+            if (j <= h - 1)
+                last = j;
+            uint8x16_t b = vld1q_u8(rows[last] + base);
+            vst1q_u8(ringData + size_t(r + j) * 16, b);
+            uint16x8_t a0 = vmovl_u8(vget_low_u8(b)), a1 = vmovl_high_u8(b);
+            uint16x4_t w16 = vdup_n_u16(uint16_t(r + 1 - j));
+            uint16x8_t w16q = vcombine_u16(w16, w16);
+            s3_0 = vaddq_u16(s3_0, a0); s3_1 = vaddq_u16(s3_1, a1);
+            s1_0 = vmlal_u16(s1_0, vget_low_u16(a0), w16); s1_1 = vmlal_high_u16(s1_1, a0, w16q);
+            s1_2 = vmlal_u16(s1_2, vget_low_u16(a1), w16); s1_3 = vmlal_high_u16(s1_3, a1, w16q);
+        }
+        last = std::min(r, h - 1);
+        int head = r;
+        for (int y = 0; y < h; y++)
+        {
+            int leave = head - r;
+            if (leave < 0)
+                leave += size;
+            head++;
+            if (last < h - 1)
+                last++;
+            if (head >= size)
+                head = 0;
+            uint8_t* ringLeave = ringData + size_t(leave) * 16;
+            const uint8_t* ringHead = ringData + size_t(head) * 16;
+            uint8x16_t inA = vld1q_u8(rows[last] + base);
+            uint8x16_t lvA = vld1q_u8(ringLeave);
+            uint8x16_t tpA = vld1q_u8(ringHead);
+            vst1q_u8(ringLeave, inA);
+
+            int32x4_t q0 = vminq_s32(vcvtq_s32_f32(vmulq_f32(vcvtq_f32_u32(s1_0), vscale)), v255);
+            int32x4_t q1 = vminq_s32(vcvtq_s32_f32(vmulq_f32(vcvtq_f32_u32(s1_1), vscale)), v255);
+            int32x4_t q2 = vminq_s32(vcvtq_s32_f32(vmulq_f32(vcvtq_f32_u32(s1_2), vscale)), v255);
+            int32x4_t q3 = vminq_s32(vcvtq_s32_f32(vmulq_f32(vcvtq_f32_u32(s1_3), vscale)), v255);
+            int16x8_t pA0 = vmovn_high_s32(vmovn_s32(q0), q1);
+            int16x8_t pA1 = vmovn_high_s32(vmovn_s32(q2), q3);
+            vst1q_u8(rows[y] + base, vreinterpretq_u8_s8(vmovn_high_s16(vmovn_s16(pA0), pA1)));
+
+            uint16x8_t in0 = vmovl_u8(vget_low_u8(inA)), in1 = vmovl_high_u8(inA);
+            uint16x8_t lv0 = vmovl_u8(vget_low_u8(lvA)), lv1 = vmovl_high_u8(lvA);
+            uint16x8_t tp0 = vmovl_u8(vget_low_u8(tpA)), tp1 = vmovl_high_u8(tpA);
+            s1_0 = vsubw_u16(s1_0, vget_low_u16(s2_0)); s1_1 = vsubw_high_u16(s1_1, s2_0);
+            s1_2 = vsubw_u16(s1_2, vget_low_u16(s2_1)); s1_3 = vsubw_high_u16(s1_3, s2_1);
+            s2_0 = vaddq_u16(vsubq_u16(s2_0, lv0), tp0);
+            s2_1 = vaddq_u16(vsubq_u16(s2_1, lv1), tp1);
+            s3_0 = vaddq_u16(s3_0, in0);
+            s3_1 = vaddq_u16(s3_1, in1);
+            s1_0 = vaddw_u16(s1_0, vget_low_u16(s3_0)); s1_1 = vaddw_high_u16(s1_1, s3_0);
+            s1_2 = vaddw_u16(s1_2, vget_low_u16(s3_1)); s1_3 = vaddw_high_u16(s1_3, s3_1);
+            s3_0 = vsubq_u16(s3_0, tp0);
+            s3_1 = vsubq_u16(s3_1, tp1);
+        }
+    }
+    return done;
+}
+
+/// ARM64 NEON vertical pass: uses the register-resident u16 s2/s3 kernel for r <= 255, and a
+/// 64-byte single-pass 32-bit kernel for larger radii.
+int Blur32ColumnsNeon(uint8_t* const* rows, int lanes, int h, int r)
+{
+    if (r <= 255)
+        return Blur32ColumnsNeonU16(rows, lanes, h, r);
+    constexpr int Strip = 64;
+    int done = (lanes / 16) * 16;
+    if (done == 0)
+        return 0;
+    int size = 2 * r + 1;
+    float scale = 256.0f / float((r + 1) * (r + 1) * 255 + 1);
+    float32x4_t vscale = vdupq_n_f32(scale);
+    int32x4_t v255 = vdupq_n_s32(255);
+    int32x4_t vs2Mul = vdupq_n_s32(r + 1);
+    int32x4_t vs1Mul = vdupq_n_s32((r + 1) * (r + 2) / 2);
+    int32x4_t vzero = vdupq_n_s32(0);
+    alignas(16) uint8_t smallRing[64 * Strip];
+    std::vector<uint8_t> bigRing;
+    uint8_t* ringData = smallRing;
+    if (size > 64)
+    {
+        bigRing.resize(size_t(size) * Strip);
+        ringData = bigRing.data();
+    }
+    alignas(16) int32_t s1[Strip], s2[Strip], s3[Strip];
+    for (int base = 0; base < done; base += Strip)
+    {
+        int n = std::min(Strip, done - base);
+        const uint8_t* row0 = rows[0] + base;
+        for (int k = 0; k <= r; k++)
+            std::memcpy(ringData + size_t(k) * Strip, row0, size_t(n));
+        for (int i = 0; i < n; i += 16)
+        {
+            uint8x16_t b0 = vld1q_u8(row0 + i);
+            uint16x8_t u0Lo = vmovl_u8(vget_low_u8(b0));
+            uint16x8_t u0Hi = vmovl_high_u8(b0);
+            int32x4_t v0 = vreinterpretq_s32_u32(vmovl_u16(vget_low_u16(u0Lo)));
+            int32x4_t v1 = vreinterpretq_s32_u32(vmovl_high_u16(u0Lo));
+            int32x4_t v2 = vreinterpretq_s32_u32(vmovl_u16(vget_low_u16(u0Hi)));
+            int32x4_t v3 = vreinterpretq_s32_u32(vmovl_high_u16(u0Hi));
+            vst1q_s32(s1 + i, vmulq_s32(v0, vs1Mul));
+            vst1q_s32(s1 + i + 4, vmulq_s32(v1, vs1Mul));
+            vst1q_s32(s1 + i + 8, vmulq_s32(v2, vs1Mul));
+            vst1q_s32(s1 + i + 12, vmulq_s32(v3, vs1Mul));
+            vst1q_s32(s2 + i, vmulq_s32(v0, vs2Mul));
+            vst1q_s32(s2 + i + 4, vmulq_s32(v1, vs2Mul));
+            vst1q_s32(s2 + i + 8, vmulq_s32(v2, vs2Mul));
+            vst1q_s32(s2 + i + 12, vmulq_s32(v3, vs2Mul));
+            vst1q_s32(s3 + i, vzero);
+            vst1q_s32(s3 + i + 4, vzero);
+            vst1q_s32(s3 + i + 8, vzero);
+            vst1q_s32(s3 + i + 12, vzero);
+        }
+
+        int last = 0;
+        for (int j = 1; j <= r; j++)
+        {
+            if (j <= h - 1)
+                last = j;
+            const uint8_t* row = rows[last] + base;
+            std::memcpy(ringData + size_t(r + j) * Strip, row, size_t(n));
+            int16x4_t w16 = vdup_n_s16(int16_t(r + 1 - j));
+            int16x8_t w16q = vcombine_s16(w16, w16);
+            for (int i = 0; i < n; i += 16)
+            {
+                uint8x16_t b = vld1q_u8(row + i);
+                int16x8_t bLo = vreinterpretq_s16_u16(vmovl_u8(vget_low_u8(b)));
+                int16x8_t bHi = vreinterpretq_s16_u16(vmovl_high_u8(b));
+                vst1q_s32(s3 + i, vaddw_s16(vld1q_s32(s3 + i), vget_low_s16(bLo)));
+                vst1q_s32(s3 + i + 4, vaddw_high_s16(vld1q_s32(s3 + i + 4), bLo));
+                vst1q_s32(s3 + i + 8, vaddw_s16(vld1q_s32(s3 + i + 8), vget_low_s16(bHi)));
+                vst1q_s32(s3 + i + 12, vaddw_high_s16(vld1q_s32(s3 + i + 12), bHi));
+                vst1q_s32(s1 + i, vmlal_s16(vld1q_s32(s1 + i), vget_low_s16(bLo), w16));
+                vst1q_s32(s1 + i + 4, vmlal_high_s16(vld1q_s32(s1 + i + 4), bLo, w16q));
+                vst1q_s32(s1 + i + 8, vmlal_s16(vld1q_s32(s1 + i + 8), vget_low_s16(bHi), w16));
+                vst1q_s32(s1 + i + 12, vmlal_high_s16(vld1q_s32(s1 + i + 12), bHi, w16q));
+            }
+        }
+
+        last = std::min(r, h - 1);
+        int head = r;
+        for (int y = 0; y < h; y++)
+        {
+            int leave = head - r;
+            if (leave < 0)
+                leave += size;
+            head++;
+            if (last < h - 1)
+                last++;
+            if (head >= size)
+                head = 0;
+            const uint8_t* inRow = rows[last] + base;
+            uint8_t* output = rows[y] + base;
+            uint8_t* ringLeave = ringData + size_t(leave) * Strip;
+            const uint8_t* ringHead = ringData + size_t(head) * Strip;
+            for (int i = 0; i < n; i += 16)
+            {
+                uint8x16_t bIn = vld1q_u8(inRow + i);
+                uint8x16_t bLv = vld1q_u8(ringLeave + i);
+                uint8x16_t bTp = vld1q_u8(ringHead + i);
+                vst1q_u8(ringLeave + i, bIn);
+
+                int32x4_t v1_0 = vld1q_s32(s1 + i);
+                int32x4_t v1_1 = vld1q_s32(s1 + i + 4);
+                int32x4_t v1_2 = vld1q_s32(s1 + i + 8);
+                int32x4_t v1_3 = vld1q_s32(s1 + i + 12);
+                int32x4_t q0 = vminq_s32(vcvtq_s32_f32(vmulq_f32(vcvtq_f32_s32(v1_0), vscale)), v255);
+                int32x4_t q1 = vminq_s32(vcvtq_s32_f32(vmulq_f32(vcvtq_f32_s32(v1_1), vscale)), v255);
+                int32x4_t q2 = vminq_s32(vcvtq_s32_f32(vmulq_f32(vcvtq_f32_s32(v1_2), vscale)), v255);
+                int32x4_t q3 = vminq_s32(vcvtq_s32_f32(vmulq_f32(vcvtq_f32_s32(v1_3), vscale)), v255);
+                int16x8_t pLo = vmovn_high_s32(vmovn_s32(q0), q1);
+                int16x8_t pHi = vmovn_high_s32(vmovn_s32(q2), q3);
+                vst1q_u8(output + i, vreinterpretq_u8_s8(vmovn_high_s16(vmovn_s16(pLo), pHi)));
+
+                int16x8_t inLo = vreinterpretq_s16_u16(vmovl_u8(vget_low_u8(bIn)));
+                int16x8_t inHi = vreinterpretq_s16_u16(vmovl_high_u8(bIn));
+                int16x8_t lvLo = vreinterpretq_s16_u16(vmovl_u8(vget_low_u8(bLv)));
+                int16x8_t lvHi = vreinterpretq_s16_u16(vmovl_high_u8(bLv));
+                int16x8_t tpLo = vreinterpretq_s16_u16(vmovl_u8(vget_low_u8(bTp)));
+                int16x8_t tpHi = vreinterpretq_s16_u16(vmovl_high_u8(bTp));
+                int16x8_t dLo = vsubq_s16(tpLo, lvLo);
+                int16x8_t dHi = vsubq_s16(tpHi, lvHi);
+
+                int32x4_t v2_0 = vld1q_s32(s2 + i), v2_1 = vld1q_s32(s2 + i + 4);
+                int32x4_t v2_2 = vld1q_s32(s2 + i + 8), v2_3 = vld1q_s32(s2 + i + 12);
+                int32x4_t v3_0 = vld1q_s32(s3 + i), v3_1 = vld1q_s32(s3 + i + 4);
+                int32x4_t v3_2 = vld1q_s32(s3 + i + 8), v3_3 = vld1q_s32(s3 + i + 12);
+
+                v1_0 = vsubq_s32(v1_0, v2_0);
+                v1_1 = vsubq_s32(v1_1, v2_1);
+                v1_2 = vsubq_s32(v1_2, v2_2);
+                v1_3 = vsubq_s32(v1_3, v2_3);
+                v2_0 = vaddw_s16(v2_0, vget_low_s16(dLo));
+                v2_1 = vaddw_high_s16(v2_1, dLo);
+                v2_2 = vaddw_s16(v2_2, vget_low_s16(dHi));
+                v2_3 = vaddw_high_s16(v2_3, dHi);
+                v3_0 = vaddw_s16(v3_0, vget_low_s16(inLo));
+                v3_1 = vaddw_high_s16(v3_1, inLo);
+                v3_2 = vaddw_s16(v3_2, vget_low_s16(inHi));
+                v3_3 = vaddw_high_s16(v3_3, inHi);
+                v1_0 = vaddq_s32(v1_0, v3_0);
+                v1_1 = vaddq_s32(v1_1, v3_1);
+                v1_2 = vaddq_s32(v1_2, v3_2);
+                v1_3 = vaddq_s32(v1_3, v3_3);
+                v3_0 = vsubw_s16(v3_0, vget_low_s16(tpLo));
+                v3_1 = vsubw_high_s16(v3_1, tpLo);
+                v3_2 = vsubw_s16(v3_2, vget_low_s16(tpHi));
+                v3_3 = vsubw_high_s16(v3_3, tpHi);
+
+                vst1q_s32(s1 + i, v1_0); vst1q_s32(s1 + i + 4, v1_1);
+                vst1q_s32(s1 + i + 8, v1_2); vst1q_s32(s1 + i + 12, v1_3);
+                vst1q_s32(s2 + i, v2_0); vst1q_s32(s2 + i + 4, v2_1);
+                vst1q_s32(s2 + i + 8, v2_2); vst1q_s32(s2 + i + 12, v2_3);
+                vst1q_s32(s3 + i, v3_0); vst1q_s32(s3 + i + 4, v3_1);
+                vst1q_s32(s3 + i + 8, v3_2); vst1q_s32(s3 + i + 12, v3_3);
+            }
+        }
+    }
+    return done;
+}
+#endif
+
 void Blur32ColumnsRun(Simd::Level level, uint8_t* const* rows, int lanes, int h, int r)
 {
     int done = 0;
@@ -1660,7 +2270,10 @@ void Blur32ColumnsRun(Simd::Level level, uint8_t* const* rows, int lanes, int h,
             done = Blur32ColumnsAvx2(rows, lanes, h, r);
         else
 #endif
-#ifdef OPENSHIINA_VECTORS
+#if defined(__aarch64__)
+            if (level != Simd::Level::Plain)
+            done = Blur32ColumnsNeon(rows, lanes, h, r);
+#elif defined(OPENSHIINA_VECTORS)
             if (level != Simd::Level::Plain)
             done = Blur32ColumnsVectors<16>(rows, lanes, h, r);
 #endif
