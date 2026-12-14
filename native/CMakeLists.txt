@@ -374,6 +374,12 @@ else()
     add_executable(arcdump tools/arcdump/ArcDump.cpp tools/arcdump/main.cpp)
     target_link_libraries(arcdump PRIVATE openshiina_core)
 
+    add_executable(readbench tools/readbench/main.cpp)
+    target_link_libraries(readbench PRIVATE openshiina_core)
+    if(NOT MSVC)
+        target_compile_options(readbench PRIVATE -Wall -Wextra)
+    endif()
+
     add_executable(spacetest tools/spacetest/SpaceTest.cpp tools/spacetest/main.cpp)
     target_link_libraries(spacetest PRIVATE openshiina_core)
 
@@ -422,7 +428,7 @@ else()
     endif()
     # The tools' wmain (their arguments in UTF-16) is MinGW's -municode
     if(MINGW)
-        foreach(tool arcdump moviecheck gaijicheck routinecheck scnrun scnboot)
+        foreach(tool arcdump readbench moviecheck gaijicheck routinecheck scnrun scnboot)
             if(TARGET ${tool})
                 target_link_options(${tool} PRIVATE -municode)
             endif()
