@@ -102,4 +102,12 @@ enum class SubpixelKind
 /// vector types here): one build for every processor.
 void SubpixelMiddle(SubpixelKind kind, const uint8_t* p, const uint8_t* q, uint8_t* out, int n, uint16_t w0, uint16_t w1, uint16_t w2, uint16_t w3);
 
+/// blur32's horizontal pass (ScnVm.Blur32.cpp): rows independent lines of n 32-bit pixels through
+/// the tent filter of radius r (r > 0), srcs[k] -> dsts[k] (each n * 4 bytes; may be in place).
+void Blur32Rows(Simd::Level level, const uint8_t* const* srcs, uint8_t* const* dsts, int rows, int n, int r);
+
+/// blur32's vertical pass (ScnVm.Blur32.cpp): a band of lanes bytes across h rows (rows[y] has
+/// lanes bytes), in place, through the tent filter of radius r (r > 0).
+void Blur32Columns(Simd::Level level, uint8_t* const* rows, int lanes, int h, int r);
+
 } // namespace openshiina::scripting::VectorRows

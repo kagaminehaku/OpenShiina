@@ -254,6 +254,60 @@ int main(int argc, char** argv)
                     Report("subpixel32 middle", level, run, want, got);
                 }
             }
+            // blur32 rows: radii 0..64 and large radii (including >= 2900 for the plain branch),
+            // n from 1 to 2000, odd and even row counts, both out-of-place and in-place
+            {
+                int rows = int(Next() % 5 + 1);
+                int n = run % 17 == 0 ? int(Next() % 2000 + 1) : int(Next() % 120 + 1);
+                int r = run % 500 == 0 ? int(2899 + (Next() % 200)) : int(Next() % 65);
+                bool inPlace = (Next() & 1) != 0;
+                std::vector<uint8_t> srcBuf(size_t(rows) * size_t(n) * 4);
+                Fill(srcBuf);
+                want.assign(srcBuf.size(), 0);
+                got.assign(srcBuf.size(), 0);
+                std::vector<const uint8_t*> wSrcs(static_cast<size_t>(rows)), gSrcs(static_cast<size_t>(rows));
+                std::vector<uint8_t*> wDsts(static_cast<size_t>(rows)), gDsts(static_cast<size_t>(rows));
+                if (inPlace)
+                {
+                    want = srcBuf;
+                    got = srcBuf;
+                    for (int k = 0; k < rows; k++)
+                    {
+                        wSrcs[size_t(k)] = wDsts[size_t(k)] = want.data() + size_t(k) * size_t(n) * 4;
+                        gSrcs[size_t(k)] = gDsts[size_t(k)] = got.data() + size_t(k) * size_t(n) * 4;
+                    }
+                }
+                else
+                {
+                    for (int k = 0; k < rows; k++)
+                    {
+                        wSrcs[size_t(k)] = gSrcs[size_t(k)] = srcBuf.data() + size_t(k) * size_t(n) * 4;
+                        wDsts[size_t(k)] = want.data() + size_t(k) * size_t(n) * 4;
+                        gDsts[size_t(k)] = got.data() + size_t(k) * size_t(n) * 4;
+                    }
+                }
+                VectorRows::Blur32Rows(Simd::Level::Plain, wSrcs.data(), wDsts.data(), rows, n, r);
+                VectorRows::Blur32Rows(level, gSrcs.data(), gDsts.data(), rows, n, r);
+                Report("blur32 rows", level, run, want, got);
+            }
+            // blur32 columns: bands of 1..96 lanes (including odd tails), h 1..40, radii 0..64 and >= 2900
+            {
+                int lanes = int(Next() % 96 + 1);
+                int h = int(Next() % 40 + 1);
+                int r = run % 1000 == 0 ? int(2899 + (Next() % 50)) : int(Next() % 65);
+                want.resize(size_t(h) * size_t(lanes));
+                Fill(want);
+                got = want;
+                std::vector<uint8_t*> wRows(static_cast<size_t>(h)), gRows(static_cast<size_t>(h));
+                for (int y = 0; y < h; y++)
+                {
+                    wRows[size_t(y)] = want.data() + size_t(y) * size_t(lanes);
+                    gRows[size_t(y)] = got.data() + size_t(y) * size_t(lanes);
+                }
+                VectorRows::Blur32Columns(Simd::Level::Plain, wRows.data(), lanes, h, r);
+                VectorRows::Blur32Columns(level, gRows.data(), lanes, h, r);
+                Report("blur32 columns", level, run, want, got);
+            }
         }
     }
     std::printf("%d cases: %s\n", cases, s_failed == 0 ? "every byte the same" : (std::to_string(s_failed) + " differed").c_str());

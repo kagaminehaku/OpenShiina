@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <climits>
 #include <cstdio>
 #include <cstdlib>
 #include <vector>
@@ -1066,6 +1067,674 @@ int WidenBytes(Simd::Level level, const uint8_t* in, int bytes, uint16_t* out)
         }
     }
     return opaque;
+}
+
+// ---- blur32 (ScnVm.Blur32.cpp) ----
+
+namespace {
+
+uint8_t BlurByte(float f)
+{
+    int value = f >= -2147483648.0f && f < 2147483648.0f ? int(f) : INT32_MIN;
+    return uint8_t(std::clamp(value, 0, 255));
+}
+
+inline uint8_t BlurByteInRange(float f)
+{
+    int value = int(f);
+    return uint8_t(value > 255 ? 255 : value);
+}
+
+bool BlurSumsInRange(int r) { return r < 2900; }
+
+void Blur32LinePlain(const uint8_t* src, int n, int r, uint8_t* dst, std::vector<int>& line, std::vector<int>& ring)
+{
+    for (int k = 0; k < n * 4; k++)
+        line[size_t(k)] = src[k];
+    float scale = 256.0f / float((r + 1) * (r + 1) * 255 + 1);
+    int size = 2 * r + 1;
+    int s1[4] = {}, s2[4] = {}, s3[4] = {};
+    auto at = [](const std::vector<int>& array, int pixel) { return &array[size_t(pixel) * 4]; };
+    auto put = [](std::vector<int>& array, int pixel, const int* v) { std::copy(v, v + 4, &array[size_t(pixel) * 4]); };
+    const int* first = at(line, 0);
+    for (int k = 1; k <= r + 1; k++)
+    {
+        put(ring, k - 1, first);
+        for (int l = 0; l < 4; l++)
+        {
+            s2[l] += first[l];
+            s1[l] += first[l] * k;
+        }
+    }
+    int last = 0;
+    for (int j = 1; j <= r; j++)
+    {
+        if (j <= n - 1)
+            last = j;
+        const int* v = at(line, last);
+        put(ring, r + j, v);
+        for (int l = 0; l < 4; l++)
+        {
+            s3[l] += v[l];
+            s1[l] += v[l] * (r + 1 - j);
+        }
+    }
+    last = std::min(r, n - 1);
+    int incoming[4];
+    std::copy(at(line, last), at(line, last) + 4, incoming);
+    int head = r;
+    for (int x = 0; x < n; x++)
+    {
+        int leave = head - r;
+        if (leave < 0)
+            leave += size;
+        head++;
+        if (last < n - 1)
+        {
+            last++;
+            std::copy(at(line, last), at(line, last) + 4, incoming);
+        }
+        if (head >= size)
+            head = 0;
+        for (int l = 0; l < 4; l++)
+            dst[x * 4 + l] = BlurSumsInRange(r) ? BlurByteInRange(float(s1[l]) * scale) : BlurByte(float(s1[l]) * scale);
+        int* leaving = &ring[size_t(leave) * 4];
+        const int* t = &ring[size_t(head) * 4];
+        for (int l = 0; l < 4; l++)
+        {
+            s1[l] -= s2[l];
+            s2[l] -= leaving[l];
+            leaving[l] = incoming[l];
+            s3[l] += incoming[l];
+            s1[l] += s3[l];
+        }
+        for (int l = 0; l < 4; l++)
+        {
+            s2[l] += t[l];
+            s3[l] -= t[l];
+        }
+    }
+}
+
+void Blur32RowsPlain(const uint8_t* const* srcs, uint8_t* const* dsts, int rows, int n, int r)
+{
+    std::vector<int> line(size_t(n) * 4), ring(size_t(2 * r + 1) * 4);
+    for (int row = 0; row < rows; row++)
+        Blur32LinePlain(srcs[row], n, r, dsts[row], line, ring);
+}
+
+void Blur32ColumnsPlain(uint8_t* const* rows, int firstLane, int lanes, int h, int r)
+{
+    int size = 2 * r + 1;
+    float scale = 256.0f / float((r + 1) * (r + 1) * 255 + 1);
+    std::vector<int> s1(static_cast<size_t>(lanes)), s2(static_cast<size_t>(lanes)), s3(static_cast<size_t>(lanes)),
+        incoming(static_cast<size_t>(lanes)), ring(size_t(size) * size_t(lanes));
+    auto load = [&](int y) {
+        const uint8_t* row = rows[y] + firstLane;
+        for (int k = 0; k < lanes; k++)
+            incoming[size_t(k)] = row[k];
+    };
+    load(0);
+    for (int k = 1; k <= r + 1; k++)
+    {
+        std::copy(incoming.begin(), incoming.end(), ring.begin() + ptrdiff_t(k - 1) * lanes);
+        for (int i = 0; i < lanes; i++)
+        {
+            s2[size_t(i)] += incoming[size_t(i)];
+            s1[size_t(i)] += incoming[size_t(i)] * k;
+        }
+    }
+    int last = 0;
+    for (int j = 1; j <= r; j++)
+    {
+        if (j <= h - 1)
+        {
+            last = j;
+            load(last);
+        }
+        std::copy(incoming.begin(), incoming.end(), ring.begin() + ptrdiff_t(r + j) * lanes);
+        for (int i = 0; i < lanes; i++)
+        {
+            s3[size_t(i)] += incoming[size_t(i)];
+            s1[size_t(i)] += incoming[size_t(i)] * (r + 1 - j);
+        }
+    }
+    last = std::min(r, h - 1);
+    load(last);
+    int head = r;
+    for (int y = 0; y < h; y++)
+    {
+        int leave = head - r;
+        if (leave < 0)
+            leave += size;
+        head++;
+        if (last < h - 1)
+        {
+            last++;
+            load(last);
+        }
+        if (head >= size)
+            head = 0;
+        uint8_t* output = rows[y] + firstLane;
+        size_t leaveAt = size_t(leave) * size_t(lanes), headAt = size_t(head) * size_t(lanes);
+        if (BlurSumsInRange(r))
+            for (size_t i = 0; i < size_t(lanes); i++)
+                output[i] = BlurByteInRange(float(s1[i]) * scale);
+        else
+            for (size_t i = 0; i < size_t(lanes); i++)
+                output[i] = BlurByte(float(s1[i]) * scale);
+        for (size_t i = 0; i < size_t(lanes); i++)
+        {
+            s1[i] -= s2[i];
+            s2[i] -= ring[leaveAt + i];
+            ring[leaveAt + i] = incoming[i];
+            s3[i] += incoming[i];
+            s1[i] += s3[i];
+            int t = ring[headAt + i];
+            s2[i] += t;
+            s3[i] -= t;
+        }
+    }
+}
+
+#ifdef OPENSHIINA_VECTORS
+
+[[gnu::always_inline]] inline void Blur32LineVectors16(const uint8_t* src, int n, int r, uint8_t* dst, std::vector<int32_t>& ring)
+{
+    using I32 = Simd::Lanes<16>::I32;
+    typedef float F32 __attribute__((vector_size(16)));
+    typedef uint8_t B4 __attribute__((vector_size(4)));
+    float scale = 256.0f / float((r + 1) * (r + 1) * 255 + 1);
+    int size = 2 * r + 1;
+    B4 b;
+    std::memcpy(&b, src, 4);
+    I32 first = __builtin_convertvector(b, I32);
+    I32 s2 = first * (r + 1);
+    I32 s1 = first * ((r + 1) * (r + 2) / 2);
+    I32 s3 = {};
+    int32_t* ringData = ring.data();
+    for (int k = 0; k <= r; k++)
+        std::memcpy(ringData + size_t(k) * 4, &first, 16);
+    int last = 0;
+    for (int j = 1; j <= r; j++)
+    {
+        if (j <= n - 1)
+            last = j;
+        std::memcpy(&b, src + size_t(last) * 4, 4);
+        I32 v = __builtin_convertvector(b, I32);
+        std::memcpy(ringData + size_t(r + j) * 4, &v, 16);
+        s3 += v;
+        s1 += v * (r + 1 - j);
+    }
+    last = std::min(r, n - 1);
+    std::memcpy(&b, src + size_t(last) * 4, 4);
+    I32 incoming = __builtin_convertvector(b, I32);
+    int head = r;
+    for (int x = 0; x < n; x++)
+    {
+        int leave = head - r;
+        if (leave < 0)
+            leave += size;
+        head++;
+        if (last < n - 1)
+        {
+            last++;
+            std::memcpy(&b, src + size_t(last) * 4, 4);
+            incoming = __builtin_convertvector(b, I32);
+        }
+        if (head >= size)
+            head = 0;
+        F32 f = __builtin_convertvector(s1, F32) * scale;
+        I32 q = __builtin_convertvector(f, I32);
+        I32 over = q > 255;
+        q = (q & ~over) | (255 & over);
+        B4 out = __builtin_convertvector(q, B4);
+        std::memcpy(dst + size_t(x) * 4, &out, 4);
+        I32 leaving, t;
+        std::memcpy(&leaving, ringData + size_t(leave) * 4, 16);
+        std::memcpy(&t, ringData + size_t(head) * 4, 16);
+        std::memcpy(ringData + size_t(leave) * 4, &incoming, 16);
+        s1 -= s2;
+        s2 -= leaving;
+        s3 += incoming;
+        s1 += s3;
+        s2 += t;
+        s3 -= t;
+    }
+}
+
+/// Two rows at a time in two independent 4-lane int32 vectors (native 128-bit registers on SSE2 and
+/// NEON): shares ring indices and loop control without packing bytes across rows.
+void Blur32RowsVectors16(const uint8_t* const* srcs, uint8_t* const* dsts, int rows, int n, int r)
+{
+    using I32 = Simd::Lanes<16>::I32;
+    typedef float F32 __attribute__((vector_size(16)));
+    typedef uint8_t B4 __attribute__((vector_size(4)));
+    float scale = 256.0f / float((r + 1) * (r + 1) * 255 + 1);
+    int size = 2 * r + 1;
+    std::vector<int32_t> ring(size_t(size) * 8);
+    int32_t* ringData = ring.data();
+    int row = 0;
+    for (; row + 2 <= rows; row += 2)
+    {
+        const uint8_t* s0 = srcs[row];
+        const uint8_t* s1p = srcs[row + 1];
+        uint8_t* d0 = dsts[row];
+        uint8_t* d1 = dsts[row + 1];
+        B4 b0, b1;
+        std::memcpy(&b0, s0, 4);
+        std::memcpy(&b1, s1p, 4);
+        I32 f0 = __builtin_convertvector(b0, I32);
+        I32 f1 = __builtin_convertvector(b1, I32);
+        I32 s2a = f0 * (r + 1), s2b = f1 * (r + 1);
+        int s1Mul = (r + 1) * (r + 2) / 2;
+        I32 s1a = f0 * s1Mul, s1b = f1 * s1Mul;
+        I32 s3a = {}, s3b = {};
+        for (int k = 0; k <= r; k++)
+        {
+            std::memcpy(ringData + size_t(k) * 8, &f0, 16);
+            std::memcpy(ringData + size_t(k) * 8 + 4, &f1, 16);
+        }
+        int last = 0;
+        for (int j = 1; j <= r; j++)
+        {
+            if (j <= n - 1)
+                last = j;
+            std::memcpy(&b0, s0 + size_t(last) * 4, 4);
+            std::memcpy(&b1, s1p + size_t(last) * 4, 4);
+            I32 v0 = __builtin_convertvector(b0, I32);
+            I32 v1 = __builtin_convertvector(b1, I32);
+            std::memcpy(ringData + size_t(r + j) * 8, &v0, 16);
+            std::memcpy(ringData + size_t(r + j) * 8 + 4, &v1, 16);
+            int w = r + 1 - j;
+            s3a += v0;
+            s3b += v1;
+            s1a += v0 * w;
+            s1b += v1 * w;
+        }
+        last = std::min(r, n - 1);
+        std::memcpy(&b0, s0 + size_t(last) * 4, 4);
+        std::memcpy(&b1, s1p + size_t(last) * 4, 4);
+        I32 inc0 = __builtin_convertvector(b0, I32);
+        I32 inc1 = __builtin_convertvector(b1, I32);
+        int head = r;
+        for (int x = 0; x < n; x++)
+        {
+            int leave = head - r;
+            if (leave < 0)
+                leave += size;
+            head++;
+            if (last < n - 1)
+            {
+                last++;
+                std::memcpy(&b0, s0 + size_t(last) * 4, 4);
+                std::memcpy(&b1, s1p + size_t(last) * 4, 4);
+                inc0 = __builtin_convertvector(b0, I32);
+                inc1 = __builtin_convertvector(b1, I32);
+            }
+            if (head >= size)
+                head = 0;
+            F32 fa = __builtin_convertvector(s1a, F32) * scale;
+            F32 fb = __builtin_convertvector(s1b, F32) * scale;
+            I32 qa = __builtin_convertvector(fa, I32);
+            I32 qb = __builtin_convertvector(fb, I32);
+            I32 oa = qa > 255;
+            I32 ob = qb > 255;
+            qa = (qa & ~oa) | (255 & oa);
+            qb = (qb & ~ob) | (255 & ob);
+            B4 out0 = __builtin_convertvector(qa, B4);
+            B4 out1 = __builtin_convertvector(qb, B4);
+            std::memcpy(d0 + size_t(x) * 4, &out0, 4);
+            std::memcpy(d1 + size_t(x) * 4, &out1, 4);
+            I32 la, lb, ta, tb;
+            std::memcpy(&la, ringData + size_t(leave) * 8, 16);
+            std::memcpy(&lb, ringData + size_t(leave) * 8 + 4, 16);
+            std::memcpy(&ta, ringData + size_t(head) * 8, 16);
+            std::memcpy(&tb, ringData + size_t(head) * 8 + 4, 16);
+            std::memcpy(ringData + size_t(leave) * 8, &inc0, 16);
+            std::memcpy(ringData + size_t(leave) * 8 + 4, &inc1, 16);
+            s1a -= s2a;
+            s1b -= s2b;
+            s2a -= la;
+            s2b -= lb;
+            s3a += inc0;
+            s3b += inc1;
+            s1a += s3a;
+            s1b += s3b;
+            s2a += ta;
+            s2b += tb;
+            s3a -= ta;
+            s3b -= tb;
+        }
+    }
+    if (row < rows)
+    {
+        std::vector<int32_t> ring16(size_t(size) * 4);
+        Blur32LineVectors16(srcs[row], n, r, dsts[row], ring16);
+    }
+}
+
+/// Vertical pass in 64-byte strips, 16 bytes a step (four 128-bit vectors on SSE2 / NEON, two
+/// 256-bit vectors on AVX2), with the ring stored as bytes so sums and ring stay in L1 cache.
+template <int L>
+[[gnu::always_inline]] inline int Blur32ColumnsVectors(uint8_t* const* rows, int lanes, int h, int r)
+{
+    constexpr int Step = L / 4; // 4 bytes on L=16, 8 bytes on L=32
+    constexpr int Strip = 64;
+    using I32 = typename Simd::Lanes<L>::I32;
+    typedef float F32 __attribute__((vector_size(L)));
+    typedef uint8_t BStep __attribute__((vector_size(Step)));
+    int done = (lanes / 16) * 16;
+    if (done == 0)
+        return 0;
+    int size = 2 * r + 1;
+    float scale = 256.0f / float((r + 1) * (r + 1) * 255 + 1);
+    std::vector<uint8_t> ring(size_t(size) * Strip);
+    uint8_t* ringData = ring.data();
+    int s1Mul = (r + 1) * (r + 2) / 2;
+    I32 zero = {};
+    for (int base = 0; base < done; base += Strip)
+    {
+        int n = std::min(Strip, done - base);
+        int32_t s1[Strip], s2[Strip], s3[Strip];
+        const uint8_t* row0 = rows[0] + base;
+        for (int k = 0; k <= r; k++)
+            std::memcpy(ringData + size_t(k) * Strip, row0, size_t(n));
+        for (int i = 0; i < n; i += Step)
+        {
+            BStep b;
+            std::memcpy(&b, row0 + i, Step);
+            I32 v = __builtin_convertvector(b, I32);
+            I32 v2 = v * (r + 1);
+            I32 v1 = v * s1Mul;
+            std::memcpy(s2 + i, &v2, L);
+            std::memcpy(s1 + i, &v1, L);
+            std::memcpy(s3 + i, &zero, L);
+        }
+        int last = 0;
+        for (int j = 1; j <= r; j++)
+        {
+            if (j <= h - 1)
+                last = j;
+            const uint8_t* row = rows[last] + base;
+            std::memcpy(ringData + size_t(r + j) * Strip, row, size_t(n));
+            int w = r + 1 - j;
+            for (int i = 0; i < n; i += Step)
+            {
+                BStep b;
+                std::memcpy(&b, row + i, Step);
+                I32 v = __builtin_convertvector(b, I32);
+                I32 v3, v1;
+                std::memcpy(&v3, s3 + i, L);
+                std::memcpy(&v1, s1 + i, L);
+                v3 += v;
+                v1 += v * w;
+                std::memcpy(s3 + i, &v3, L);
+                std::memcpy(s1 + i, &v1, L);
+            }
+        }
+        last = std::min(r, h - 1);
+        int head = r;
+        for (int y = 0; y < h; y++)
+        {
+            int leave = head - r;
+            if (leave < 0)
+                leave += size;
+            head++;
+            if (last < h - 1)
+                last++;
+            if (head >= size)
+                head = 0;
+            const uint8_t* inRow = rows[last] + base;
+            uint8_t* output = rows[y] + base;
+            uint8_t* ringLeave = ringData + size_t(leave) * Strip;
+            const uint8_t* ringHead = ringData + size_t(head) * Strip;
+            for (int i = 0; i < n; i += 16)
+            {
+                for (int j = 0; j < 16; j += Step)
+                {
+                    int idx = i + j;
+                    BStep b, bl, bt;
+                    std::memcpy(&b, inRow + idx, Step);
+                    std::memcpy(&bl, ringLeave + idx, Step);
+                    std::memcpy(&bt, ringHead + idx, Step);
+                    std::memcpy(ringLeave + idx, &b, Step);
+                    I32 inc = __builtin_convertvector(b, I32);
+                    I32 leaving = __builtin_convertvector(bl, I32);
+                    I32 t = __builtin_convertvector(bt, I32);
+                    I32 v1, v2, v3;
+                    std::memcpy(&v1, s1 + idx, L);
+                    std::memcpy(&v2, s2 + idx, L);
+                    std::memcpy(&v3, s3 + idx, L);
+                    F32 f = __builtin_convertvector(v1, F32) * scale;
+                    I32 q = __builtin_convertvector(f, I32);
+                    I32 over = q > 255;
+                    q = (q & ~over) | (255 & over);
+                    BStep out = __builtin_convertvector(q, BStep);
+                    std::memcpy(output + idx, &out, Step);
+                    v1 -= v2;
+                    v2 -= leaving;
+                    v3 += inc;
+                    v1 += v3;
+                    v2 += t;
+                    v3 -= t;
+                    std::memcpy(s1 + idx, &v1, L);
+                    std::memcpy(s2 + idx, &v2, L);
+                    std::memcpy(s3 + idx, &v3, L);
+                }
+            }
+        }
+    }
+    return done;
+}
+
+#ifdef OPENSHIINA_AVX2
+/// Two rows at a time in 8-lane int32 AVX2 vectors (one 256-bit register).
+[[gnu::target("avx2")]] void Blur32RowsAvx2(const uint8_t* const* srcs, uint8_t* const* dsts, int rows, int n, int r)
+{
+    using I32 = Simd::Lanes<32>::I32;
+    typedef float F32 __attribute__((vector_size(32)));
+    typedef uint8_t B8 __attribute__((vector_size(8)));
+    float scale = 256.0f / float((r + 1) * (r + 1) * 255 + 1);
+    int size = 2 * r + 1;
+    std::vector<int32_t> ring(size_t(size) * 8);
+    int32_t* ringData = ring.data();
+    int row = 0;
+    for (; row + 2 <= rows; row += 2)
+    {
+        const uint8_t* s0 = srcs[row];
+        const uint8_t* s1p = srcs[row + 1];
+        uint8_t* d0 = dsts[row];
+        uint8_t* d1 = dsts[row + 1];
+        uint8_t raw[8];
+        B8 b;
+        std::memcpy(raw, s0, 4);
+        std::memcpy(raw + 4, s1p, 4);
+        std::memcpy(&b, raw, 8);
+        I32 first = __builtin_convertvector(b, I32);
+        I32 s2 = first * (r + 1);
+        I32 s1 = first * ((r + 1) * (r + 2) / 2);
+        I32 s3 = {};
+        for (int k = 0; k <= r; k++)
+            std::memcpy(ringData + size_t(k) * 8, &first, 32);
+        int last = 0;
+        for (int j = 1; j <= r; j++)
+        {
+            if (j <= n - 1)
+                last = j;
+            std::memcpy(raw, s0 + size_t(last) * 4, 4);
+            std::memcpy(raw + 4, s1p + size_t(last) * 4, 4);
+            std::memcpy(&b, raw, 8);
+            I32 v = __builtin_convertvector(b, I32);
+            std::memcpy(ringData + size_t(r + j) * 8, &v, 32);
+            s3 += v;
+            s1 += v * (r + 1 - j);
+        }
+        last = std::min(r, n - 1);
+        std::memcpy(raw, s0 + size_t(last) * 4, 4);
+        std::memcpy(raw + 4, s1p + size_t(last) * 4, 4);
+        std::memcpy(&b, raw, 8);
+        I32 incoming = __builtin_convertvector(b, I32);
+        int head = r;
+        for (int x = 0; x < n; x++)
+        {
+            int leave = head - r;
+            if (leave < 0)
+                leave += size;
+            head++;
+            if (last < n - 1)
+            {
+                last++;
+                std::memcpy(raw, s0 + size_t(last) * 4, 4);
+                std::memcpy(raw + 4, s1p + size_t(last) * 4, 4);
+                std::memcpy(&b, raw, 8);
+                incoming = __builtin_convertvector(b, I32);
+            }
+            if (head >= size)
+                head = 0;
+            F32 f = __builtin_convertvector(s1, F32) * scale;
+            I32 q = __builtin_convertvector(f, I32);
+            I32 over = q > 255;
+            q = (q & ~over) | (255 & over);
+            B8 out = __builtin_convertvector(q, B8);
+            std::memcpy(raw, &out, 8);
+            std::memcpy(d0 + size_t(x) * 4, raw, 4);
+            std::memcpy(d1 + size_t(x) * 4, raw + 4, 4);
+            I32 leaving, t;
+            std::memcpy(&leaving, ringData + size_t(leave) * 8, 32);
+            std::memcpy(&t, ringData + size_t(head) * 8, 32);
+            std::memcpy(ringData + size_t(leave) * 8, &incoming, 32);
+            s1 -= s2;
+            s2 -= leaving;
+            s3 += incoming;
+            s1 += s3;
+            s2 += t;
+            s3 -= t;
+        }
+    }
+    if (row < rows)
+    {
+        std::vector<int32_t> ring16(size_t(size) * 4);
+        Blur32LineVectors16(srcs[row], n, r, dsts[row], ring16);
+    }
+}
+
+[[gnu::target("avx2")]] int Blur32ColumnsAvx2(uint8_t* const* rows, int lanes, int h, int r)
+{
+    return Blur32ColumnsVectors<32>(rows, lanes, h, r);
+}
+#endif
+
+#endif
+
+void Blur32RowsRun(Simd::Level level, const uint8_t* const* srcs, uint8_t* const* dsts, int rows, int n, int r)
+{
+    if (BlurSumsInRange(r))
+    {
+#ifdef OPENSHIINA_AVX2
+        if (level == Simd::Level::Avx2)
+        {
+            Blur32RowsAvx2(srcs, dsts, rows, n, r);
+            return;
+        }
+#endif
+#ifdef OPENSHIINA_VECTORS
+        if (level != Simd::Level::Plain)
+        {
+            Blur32RowsVectors16(srcs, dsts, rows, n, r);
+            return;
+        }
+#endif
+    }
+    (void)level;
+    Blur32RowsPlain(srcs, dsts, rows, n, r);
+}
+
+void Blur32ColumnsRun(Simd::Level level, uint8_t* const* rows, int lanes, int h, int r)
+{
+    int done = 0;
+    if (BlurSumsInRange(r))
+    {
+#ifdef OPENSHIINA_AVX2
+        if (level == Simd::Level::Avx2)
+            done = Blur32ColumnsAvx2(rows, lanes, h, r);
+        else
+#endif
+#ifdef OPENSHIINA_VECTORS
+            if (level != Simd::Level::Plain)
+            done = Blur32ColumnsVectors<16>(rows, lanes, h, r);
+#endif
+    }
+    (void)level;
+    if (done < lanes)
+        Blur32ColumnsPlain(rows, done, lanes - done, h, r);
+}
+
+} // namespace
+
+void Blur32Rows(Simd::Level level, const uint8_t* const* srcs, uint8_t* const* dsts, int rows, int n, int r)
+{
+    if (rows <= 0 || n <= 0 || r <= 0)
+        return;
+    std::vector<uint8_t> savedIn;
+    if (Verify() && level != Simd::Level::Plain)
+    {
+        savedIn.resize(size_t(rows) * size_t(n) * 4);
+        for (int k = 0; k < rows; k++)
+            std::memcpy(savedIn.data() + size_t(k) * size_t(n) * 4, srcs[k], size_t(n) * 4);
+    }
+    Blur32RowsRun(level, srcs, dsts, rows, n, r);
+    if (!savedIn.empty())
+    {
+        std::vector<uint8_t> plainOut(savedIn.size());
+        std::vector<const uint8_t*> pSrcs(static_cast<size_t>(rows));
+        std::vector<uint8_t*> pDsts(static_cast<size_t>(rows));
+        for (int k = 0; k < rows; k++)
+        {
+            pSrcs[size_t(k)] = savedIn.data() + size_t(k) * size_t(n) * 4;
+            pDsts[size_t(k)] = plainOut.data() + size_t(k) * size_t(n) * 4;
+        }
+        Blur32RowsPlain(pSrcs.data(), pDsts.data(), rows, n, r);
+        bool same = true;
+        for (int k = 0; k < rows && same; k++)
+            same = std::memcmp(pDsts[size_t(k)], dsts[k], size_t(n) * 4) == 0;
+        if (!same)
+        {
+            Differs("blur32 rows", level, rows * n * 4);
+            for (int k = 0; k < rows; k++)
+                std::memcpy(dsts[k], pDsts[size_t(k)], size_t(n) * 4);
+        }
+    }
+}
+
+void Blur32Columns(Simd::Level level, uint8_t* const* rows, int lanes, int h, int r)
+{
+    if (lanes <= 0 || h <= 0 || r <= 0)
+        return;
+    std::vector<uint8_t> plainBuf;
+    if (Verify() && level != Simd::Level::Plain)
+    {
+        plainBuf.resize(size_t(h) * size_t(lanes));
+        for (int y = 0; y < h; y++)
+            std::memcpy(plainBuf.data() + size_t(y) * size_t(lanes), rows[y], size_t(lanes));
+    }
+    Blur32ColumnsRun(level, rows, lanes, h, r);
+    if (!plainBuf.empty())
+    {
+        std::vector<uint8_t*> pRows(static_cast<size_t>(h));
+        for (int y = 0; y < h; y++)
+            pRows[size_t(y)] = plainBuf.data() + size_t(y) * size_t(lanes);
+        Blur32ColumnsPlain(pRows.data(), 0, lanes, h, r);
+        bool same = true;
+        for (int y = 0; y < h && same; y++)
+            same = std::memcmp(pRows[size_t(y)], rows[y], size_t(lanes)) == 0;
+        if (!same)
+        {
+            Differs("blur32 columns", level, lanes * h);
+            for (int y = 0; y < h; y++)
+                std::memcpy(rows[y], pRows[size_t(y)], size_t(lanes));
+        }
+    }
 }
 
 } // namespace VectorRows
