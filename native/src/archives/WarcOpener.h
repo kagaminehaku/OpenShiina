@@ -59,6 +59,18 @@ private:
     std::mutex m_lock;
 };
 
+/// Per-stage wall times (ms) and sizes of one WarcOpener::OpenEntry call, filled only when passed.
+struct EntryTimes
+{
+    double ReadMs = 0;
+    double DecryptMs = 0;
+    double UnpackMs = 0;
+    double PostDecryptMs = 0;
+    const char* Compression = "raw";
+    uint32_t PackedBytes = 0;
+    uint32_t UnpackedBytes = 0;
+};
+
 class WarcOpener
 {
 public:
@@ -75,12 +87,13 @@ public:
     /// is not one or the scheme does not open it; may throw on broken data, as the C# player does.
     static std::unique_ptr<WarcArchive> TryOpen(std::unique_ptr<ArcView> file, std::shared_ptr<const EncryptionScheme> selectedScheme = nullptr);
 
-    /// The entry's file as the game reads it: decrypted and unpacked.
-    static Bytes OpenEntry(WarcArchive& warc, const Entry& entry);
+    /// The entry's file as the game reads it: decrypted and unpacked. When times is non-null, its
+    /// stage times and sizes are filled in.
+    static Bytes OpenEntry(WarcArchive& warc, const Entry& entry, EntryTimes* times = nullptr);
 
 private:
     static std::unique_ptr<WarcArchive> TryOpenForest(std::unique_ptr<ArcView> file, const std::string& name);
-    static Bytes OpenForestEntry(WarcArchive& warc, const Entry& entry);
+    static Bytes OpenForestEntry(WarcArchive& warc, const Entry& entry, EntryTimes* times = nullptr);
 };
 
 } // namespace openshiina::archives

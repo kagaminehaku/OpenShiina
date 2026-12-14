@@ -1,6 +1,7 @@
 #include "archives/WarcOpener.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cstring>
 #include <unordered_set>
 
@@ -612,18 +613,33 @@ std::unique_ptr<WarcArchive> WarcOpener::TryOpenForest(std::unique_ptr<ArcView> 
     return std::make_unique<WarcArchive>(std::move(file), std::move(dir), std::move(decoder), name);
 }
 
-Bytes WarcOpener::OpenEntry(WarcArchive& warc, const Entry& entry)
+Bytes WarcOpener::OpenEntry(WarcArchive& warc, const Entry& entry, EntryTimes* times)
 {
     if (warc.m_decoder->WarcVersion() == 100)
-        return OpenForestEntry(warc, entry);
+        return OpenForestEntry(warc, entry, times);
+
+    using Clock = std::chrono::steady_clock;
+    auto msSince = [](Clock::time_point start) { return std::chrono::duration<double, std::milli>(Clock::now() - start).count(); };
+    if (times)
+        *times = {};
 
     Bytes encData;
     uint32_t sig = 0, unpackedSize = 0;
     {
         std::lock_guard<std::mutex> lock(warc.m_lock);
+        Clock::time_point t0 = times ? Clock::now() : Clock::time_point{};
         encData = warc.File->ReadBytes(entry.Offset, entry.Size);
+        if (times)
+        {
+            times->ReadMs = msSince(t0);
+            times->PackedBytes = uint32_t(encData.size());
+        }
         if (!entry.IsWarc || entry.Size < 8 || encData.size() <= 8)
+        {
+            if (times)
+                times->UnpackedBytes = uint32_t(encData.size());
             return encData;
+        }
 
         sig = LittleEndian::ToUInt32(encData.data());
         unpackedSize = LittleEndian::ToUInt32(encData.data() + 4);
@@ -631,6 +647,8 @@ Bytes WarcOpener::OpenEntry(WarcArchive& warc, const Entry& entry)
         Decoder& decoder = *warc.m_decoder;
         if (decoder.WarcVersion() > 110)
         {
+            if (times)
+                t0 = Clock::now();
             // The signature is stored XORed with the unpacked size; an archive packed again by
             // other tools (Iyashinbo The Motion's English translation: entries not encrypted) can
             // have it as it is, which the engine reads too
@@ -648,51 +666,94 @@ Bytes WarcOpener::OpenEntry(WarcArchive& warc, const Entry& entry)
                 decoder.ExtraCrypt()->Decrypt(encData, 8, entry.Size - 8, 0x202);
             if (0 != (entry.Flags & 0x20000000u))
                 decoder.Decrypt2(encData, 8, entry.Size - 8);
+            if (times)
+                times->DecryptMs = msSince(t0);
         }
     }
 
     void (*unpack)(Bytes&, Bytes&) = nullptr;
+    const char* compression = "raw";
     switch (sig & 0xffffff)
     {
     case 0x314859: // 'YH1'
         unpack = UnpackYH1;
+        compression = "YH1";
         break;
     case 0x4b5059: // 'YPK'
         unpack = UnpackYPK;
+        compression = "YPK";
         break;
     case 0x5a4c59: // 'YLZ'
         unpack = UnpackYLZ;
+        compression = "YLZ";
         break;
     }
 
     if (!unpack)
+    {
+        if (times)
+            times->UnpackedBytes = uint32_t(encData.size());
         return encData;
+    }
 
+    Clock::time_point tUnpack = times ? Clock::now() : Clock::time_point{};
     Bytes unpacked(unpackedSize);
     unpack(encData, unpacked);
+    if (times)
+    {
+        times->UnpackMs = msSince(tUnpack);
+        times->Compression = compression;
+        times->UnpackedBytes = uint32_t(unpacked.size());
+    }
     Decoder& decoder = *warc.m_decoder;
     if (decoder.WarcVersion() > 110)
     {
+        Clock::time_point tPost = times ? Clock::now() : Clock::time_point{};
         if (0 != (entry.Flags & 0x40000000))
             decoder.Decrypt2(unpacked, 0, uint32_t(unpacked.size()));
         if (decoder.ExtraCrypt())
             decoder.ExtraCrypt()->Decrypt(unpacked, 0, uint32_t(unpacked.size()), 0x204);
+        if (times)
+            times->PostDecryptMs = msSince(tPost);
     }
     return unpacked;
 }
 
 /// A WARC 1.0 entry: as it is, or "Ylz" + its unpacked size + Ylz16 data.
-Bytes WarcOpener::OpenForestEntry(WarcArchive& warc, const Entry& entry)
+Bytes WarcOpener::OpenForestEntry(WarcArchive& warc, const Entry& entry, EntryTimes* times)
 {
+    using Clock = std::chrono::steady_clock;
+    auto msSince = [](Clock::time_point start) { return std::chrono::duration<double, std::milli>(Clock::now() - start).count(); };
+    if (times)
+        *times = {};
+
     Bytes data;
     {
         std::lock_guard<std::mutex> lock(warc.m_lock);
+        Clock::time_point t0 = times ? Clock::now() : Clock::time_point{};
         data = warc.File->ReadBytes(entry.Offset, entry.Size);
+        if (times)
+        {
+            times->ReadMs = msSince(t0);
+            times->PackedBytes = uint32_t(data.size());
+        }
     }
     if (data.size() < 8 || data[0] != 'Y' || data[1] != 'l' || data[2] != 'z')
+    {
+        if (times)
+            times->UnpackedBytes = uint32_t(data.size());
         return data;
+    }
     int unpacked = int32_t(LittleEndian::ToUInt32(data.data() + 4));
-    return Ylz16Reader(Bytes(data.begin() + 8, data.end())).Unpack(unpacked);
+    Clock::time_point tUnpack = times ? Clock::now() : Clock::time_point{};
+    Bytes out = Ylz16Reader(Bytes(data.begin() + 8, data.end())).Unpack(unpacked);
+    if (times)
+    {
+        times->UnpackMs = msSince(tUnpack);
+        times->Compression = "Ylz16";
+        times->UnpackedBytes = uint32_t(out.size());
+    }
+    return out;
 }
 
 } // namespace openshiina::archives
