@@ -14,8 +14,11 @@
   <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
   <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
   <!-- Android's backup (Java/BackupAgent.java): the player folder, saves and settings, but not the
-       library or the logs (Resources/xml), and nothing when Settings > Back up saves is off -->
+       library or the logs (Resources/xml), and nothing when Settings > Back up saves is off.
+       A game for the system (appCategory, Android 8+: Game Mode and Game Dashboard) and for the
+       makers' game launchers and boosters that still read isGame -->
   <application android:label="OpenShiina" android:icon="@mipmap/icon" android:requestLegacyExternalStorage="true"
+               android:appCategory="game" android:isGame="true"
                android:allowBackup="true" android:fullBackupOnly="true"
                android:backupAgent="com.kagaminehaku.openshiina.BackupAgent"
                android:fullBackupContent="@xml/backup_rules"

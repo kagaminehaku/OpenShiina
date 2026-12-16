@@ -6,6 +6,8 @@ What changed in each release of OpenShiina, the newest first. The downloads are 
 
 ## Unreleased
 
+- **Android: OpenShiina is a game for the phone**: the system's Game Mode and Game Dashboard and the
+  makers' game launchers and boosters see it as one, without adding it by hand.
 - **Phones with big and little cores draw on one thread**: the pixel routines no longer share their
   rows between threads there, as the other threads woke on slow, clocked-down cores and held each
   call up. On an Xperia 5 II, Chuuni Hime no Teikoku's `KI_04.TXT` takes 20.3 s instead of 49.7 s
