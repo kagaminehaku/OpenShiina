@@ -1897,6 +1897,17 @@ the functions they call from the decompile. First findings:
     58.8% at 1 thread). Four-row ringless NEON rows (16-byte interior loads/stores) and 32-byte
     register-resident column strips with `uint16_t` `s2`/`s3` (for `r <= 255`) brought `blur32` from
     69.1 -> 53.9 ms a call at 4 threads and 30.8 -> 19.5 ms at 1 thread (PC unchanged: 6.13 -> 6.07).
+  - **ParallelRows on big.LITTLE** (2026-12-16, Xperia 5 II: cpu0-3 Cortex-A55 1.80 GHz, cpu4-6 A77
+    2.42, cpu7 A77 2.84; `KI_04.TXT:1` sweep 2400 frames, whole run / blur32 / `op 04C4`): 4 threads
+    49.7 s / 2459 / 14604 ms, 2 threads 57.2 s, 1 thread 20.3 s / 907 / 4953. Held on the big cores
+    with `taskset`: 4 threads on cpu4-7 26.9 s / 976 / 8052, 2 threads on cpu4-7 31.8 s, 3 threads on
+    cpu4-6 21.7 s / 448 / 5067, 1 thread on cpu7 20.4 s. So the little cores are not the whole cause:
+    a worker woken in a cluster other than the interpreter's finds it clocked down (each cluster
+    shares one clock), and only threads in the interpreter's own cluster gain, and then on blur32
+    alone. Re:Rem Plus: held zoom (`REM00_00.TXT:492`, 900 frames) 12.4 s at 4 threads against 4.4
+    s at 1 (enlarge32 4086 / 1235 ms), sweep from `REM00_00.TXT:1` (3000 frames) 5.3 s against 2.4
+    s. ParallelRows.MaxParts is now 1 on Android when the cores' `cpuinfo_max_freq` differ
+    (OPENSHIINA_THREADS still wins); MPEG slices follow it. Pictures byte-identical (`KI_04`, 238).
   - **SCN interpreter share** (`simpleperf`, no `SCNBOOT_PROFILE`): decode, dispatch, operand
     reads/writes and named-variable lookup take 5.5-5.6% of samples on `KI_04.TXT` and 10.1-10.7% on
     `REM00_00.TXT:1` (at most 7.2% / 13.0% including `Bytes`, `CommitParts` and `SjisFind`);

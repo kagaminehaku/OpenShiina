@@ -21,8 +21,9 @@ constexpr int64_t PieceWork = int64_t(1) << 16;
 constexpr int64_t PieceWork = int64_t(1) << 18;
 #endif
 
-/// The most pieces a call is cut into: four (three on the Switch, its cores for programs), no more
-/// than the processors, or OPENSHIINA_THREADS (1: every routine on the interpreter's thread).
+/// The most pieces a call is cut into: four (three on the Switch, its cores for programs; one on
+/// Android phones with big and little cores), no more than the processors, or OPENSHIINA_THREADS
+/// (1: every routine on the interpreter's thread).
 int MaxParts();
 
 /// The pieces count rows of work pixels in all are cut into.

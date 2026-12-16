@@ -14,10 +14,34 @@
 #ifdef __SWITCH__
 #include <switch.h>
 #endif
+#ifdef __ANDROID__
+#include <fstream>
+#include <string>
+#endif
 
 namespace openshiina::scripting::ParallelRows {
 
 namespace {
+
+#ifdef __ANDROID__
+/// Whether the processor's cores are of more than one kind (big.LITTLE: their highest clocks differ).
+bool MixedCores()
+{
+    long first = 0;
+    for (int k = 0; k < 64; k++)
+    {
+        std::ifstream file("/sys/devices/system/cpu/cpu" + std::to_string(k) + "/cpufreq/cpuinfo_max_freq");
+        long khz = 0;
+        if (!(file >> khz) || khz <= 0)
+            continue;
+        if (first == 0)
+            first = khz;
+        else if (khz != first)
+            return true;
+    }
+    return false;
+}
+#endif
 
 int ReadMaxParts()
 {
@@ -30,6 +54,14 @@ int ReadMaxParts()
 #ifdef __SWITCH__
     return 3;
 #else
+#ifdef __ANDROID__
+    // Phones with big and little cores: every piece on the interpreter's thread. The pool's threads
+    // wake on cores of another cluster, clocked down while idle, and the call waits for them: on an
+    // Xperia 5 II (Snapdragon 865) Chuuni Hime no Teikoku's KI_04.TXT took 49.7 s at 4 threads
+    // against 20.3 s at 1 (and 26.9 s with the 4 threads held on the big cores)
+    if (MixedCores())
+        return 1;
+#endif
     return int(std::clamp(std::thread::hardware_concurrency(), 1u, 4u));
 #endif
 }

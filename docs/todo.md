@@ -14,10 +14,8 @@ is mostly for slow phones, and should follow what their perf.log shows.
   on an Xperia 5 II (12.9 -> 9.4 ms a frame); what remains on a PC is mostly showing the frame in
   the player (C#).
 - [ ] **blur32 on arm64** (Chuuni Hime no Teikoku's `KI_04.TXT`, 2,564 x 1,441, 2026-12-14): 69.1 ->
-  53.9 ms a call on an Xperia 5 II at 4 threads (30.8 -> 19.5 at 1 thread; 6.1 ms on a PC). On
-  big.LITTLE phones, ParallelRows' 4 threads run slower than 1 thread (53.9 against 19.5 ms, whole
-  scene 48.6 against 20.4 s) because worker threads land on the little cores; changing ReadMaxParts
-  affects every routine and is left for a pass of its own.
+  53.9 ms a call on an Xperia 5 II at 4 threads (30.8 -> 19.5 at 1 thread; 6.1 ms on a PC). Phones
+  with big and little cores now run every routine on 1 thread (see engine-notes.md).
 - [ ] **04C4 / 04C5 with AVX2** (left as it is: under 0.1 ms a run): on Sorcery Jokers' opening
   (4,000 frames, 2026-12-14) AVX2 is slower than the plain loops on a PC: 04C4 79 ms against 57
   (3,030 runs), 04C5 2,558 ms against 2,297 (2,966 runs); at 2,200 frames it was still faster

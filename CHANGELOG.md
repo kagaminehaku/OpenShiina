@@ -6,6 +6,10 @@ What changed in each release of OpenShiina, the newest first. The downloads are 
 
 ## Unreleased
 
+- **Phones with big and little cores draw on one thread**: the pixel routines no longer share their
+  rows between threads there, as the other threads woke on slow, clocked-down cores and held each
+  call up. On an Xperia 5 II, Chuuni Hime no Teikoku's `KI_04.TXT` takes 20.3 s instead of 49.7 s
+  and Re:Rem Plus's held kiss zoom 4.4 s instead of 12.4 s (`OPENSHIINA_THREADS` still sets it).
 - **Faster enlarge32 zooms**: Re:Rem Plus's held kiss zoom (`REM00_00.TXT:492`, 792 calls) runs
   1.44 -> 0.47 ms a call on a PC (SSE2 1.69 -> 0.55, 1 thread 3.85 -> 0.84; engine frame 2.34 ->
   1.46 ms) and 9.15 -> 5.31 ms on an Xperia 5 II.
