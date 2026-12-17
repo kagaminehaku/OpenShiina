@@ -10,7 +10,7 @@
 #                                                     NativeEngine.targets takes the library from)
 #
 # Writes a Makefile into the build folder and runs make -j; run it again after a change and only
-# what changed is built again.
+# what changed is built again, a header included (each object's .d, from -MMD).
 import os
 import re
 import subprocess
@@ -59,10 +59,13 @@ for name, sources in tools.items():
     objects = ' '.join(obj(s) for s in sources)
     rules.append(f'{os.path.join(out, name)}: {objects} {archive}\n\tg++ -o $@ {objects} {archive} -lpthread')
 for source, command in core + [(s, cxx) for s in own]:
-    rules.append(f'{obj(source)}: {native}/{source}\n\tcd {native} && {command} -c {source} -o {obj(source)}')
+    rules.append(f'{obj(source)}: {native}/{source}\n\tcd {native} && {command} -MMD -MP -c {source} -o {obj(source)}')
+# The headers each object was built from (gcc -MMD), so that a changed header builds them again
+rules.append(f'-include $(wildcard {out}/*.d)')
 
 os.makedirs(out, exist_ok=True)
 with open(os.path.join(out, 'Makefile'), 'w', encoding='utf-8') as makefile:
     makefile.write('\n\n'.join(rules) + '\n')
 print(f'{len(core) + len(own)} sources, the engine and {len(tools)} tools ({", ".join(tools)}) into {out}', flush=True)
-sys.exit(subprocess.call(['make', '-j', str(os.cpu_count() or 4), '-C', out]))
+# (run from native/, where the .d files' paths start)
+sys.exit(subprocess.call(['make', '-j', str(os.cpu_count() or 4), '-C', native, '-f', os.path.join(out, 'Makefile')]))
