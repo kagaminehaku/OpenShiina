@@ -144,12 +144,30 @@ jobs:
       # refuses Android ("Target OS 'android' is not supported"): build with the .NET 10 SDK.
       - name: .NET 10 SDK
         run: dotnet new globaljson --sdk-version 10.0.100 --roll-forward latestFeature --force
+      # Built on Ubuntu 22.04 (glibc 2.35), not on the runner: a library built on ubuntu-26.04 asked
+      # for glibc 2.43 (sqrtf) and 2.38 (__isoc23_strtol...), so 0.9.2 found no engine on Linux Mint
+      # 22 / Ubuntu 24.04 (2.39) and older. g++-13 from the toolchain PPA (<format>), the C++
+      # runtime linked in as CMakeLists.txt has it; libvulkan-dev: the Vulkan headers, for the GPU
+      # mode (libvulkan is opened at run time)
       - name: C++ engine
         run: |
-          # (libvulkan-dev: the Vulkan headers, for the engine's GPU mode; libvulkan is opened at run time)
-          sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ninja-build libvulkan-dev
-          cmake -S native -B native/build-linux -G Ninja -DCMAKE_BUILD_TYPE=Release
-          cmake --build native/build-linux --target openshiina_engine
+          docker run --rm -v "$PWD:/src" -w /src ubuntu:22.04 bash -euc '
+            export DEBIAN_FRONTEND=noninteractive
+            apt-get update -qq
+            apt-get install -y -qq --no-install-recommends software-properties-common gpg-agent ca-certificates
+            add-apt-repository -y ppa:ubuntu-toolchain-r/test
+            apt-get update -qq
+            apt-get install -y -qq --no-install-recommends g++-13 cmake ninja-build libvulkan-dev
+            CC=gcc-13 CXX=g++-13 cmake -S native -B native/build-linux -G Ninja -DCMAKE_BUILD_TYPE=Release
+            cmake --build native/build-linux --target openshiina_engine
+            chown -R '"$(id -u):$(id -g)"' native/build-linux'
+      - name: The engine loads on glibc 2.35
+        run: |
+          newest=$(objdump -T native/build-linux/libopenshiina_engine.so | grep -oE 'GLIBC_[0-9.]+' | sed 's/GLIBC_//' | sort -uV | tail -1)
+          echo "libopenshiina_engine.so needs glibc $newest"
+          if [ "$(printf '%s\n2.35\n' "$newest" | sort -V | tail -1)" != "2.35" ]; then
+            echo "::error::libopenshiina_engine.so needs glibc $newest, newer than 2.35"; exit 1
+          fi
       - name: Publish
         run: |
           dotnet publish src/OpenShiina.Desktop -c Release -r linux-x64 --self-contained -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=embedded -p:Version=$VERSION -o out/OpenShiina
