@@ -4,8 +4,16 @@ What changed in each release of OpenShiina, the newest first. The downloads are 
 [Releases](https://github.com/kagaminehaku/OpenShiina/releases) page; the state of every game is in
 [docs/compatibility.md](docs/compatibility.md).
 
-## Unreleased
+## 0.9.2.1 (2026-12-17)
 
+- **Linux: games play again**: 0.9.2's engine library was built on a system with glibc 2.43 and
+  would not load on Linux Mint 22, Ubuntu 24.04, Debian 12 or older ("The C++ engine's library is
+  not there for this platform", and no C# engine to fall back on). It is built on glibc 2.35 now,
+  and the release build checks it.
+- **Updating starts the new version**: on Windows and Linux an update could stop with "Could not
+  load file or assembly ..." after the new files were already in place (the running program read
+  a part of itself from the file the update had just replaced). Updating from 0.9.2 or older can
+  still show it once: open OpenShiina again and it is the new version.
 - **Android: OpenShiina is a game for the phone**: the system's Game Mode and Game Dashboard and the
   makers' game launchers and boosters see it as one, without adding it by hand.
 - **Phones with big and little cores draw on one thread**: the pixel routines no longer share their
