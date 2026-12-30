@@ -687,7 +687,9 @@ int Run(int argc, std::string* argv)
 
     auto archive = game::GameData::FindArchive(folder);
     auto scheme = archive ? archives::FormatManager::Instance()->SchemeForArchive(*archive) : nullptr;
-    if (!scheme)
+    if (scheme)
+        scheme = game::SchemeDetector::Fitting(scheme, folder);
+    else
         for (const auto& candidate : game::SchemeDetector::Detect(folder))
             if ((scheme = archives::FormatManager::Instance()->GetScheme(candidate.Name)))
                 break;

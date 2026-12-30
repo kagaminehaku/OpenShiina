@@ -25,44 +25,92 @@ public static class SchemeDetector
     /// </summary>
     public static List<Candidate> Detect(string folder, CancellationToken cancel = default)
     {
-        var paths = Directory.Exists(folder)
-            ? Directory.EnumerateFiles(folder).Where(f => f.EndsWith(".war", StringComparison.OrdinalIgnoreCase))
-                .OrderBy(f => new FileInfo(f).Length).ToList()
-            : [];
-        var results = new List<Candidate>();
-        var views = new List<ArcView>();
+        var views = Archives(folder);
         try
         {
-            foreach (var path in paths)
-                views.Add(new ArcView(path));
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-        {
-            foreach (var v in views)
-                v.Dispose();
-            return results;
-        }
-        try
-        {
-            foreach (var scheme in FormatManager.Instance.KnownSchemes)
-            {
-                cancel.ThrowIfCancellationRequested();
-                if (Try(scheme, views) is { } candidate)
-                    results.Add(candidate);
-            }
+            return Detect(views, cancel);
         }
         finally
         {
             foreach (var v in views)
                 v.Dispose();
         }
+    }
+
+    /// <summary>
+    /// The scheme the .exe tells (FormatManager.SchemeForArchive) for the archives in
+    /// <paramref name="folder"/>: as it is when it decodes them, and when no scheme does. Another
+    /// release of the game can have the same .exe name and other keys (Cleavage of 2005, engine
+    /// v2.33, and its v2.37 releases): then a copy with the keys of the first scheme that decodes
+    /// them, under the name of the one told, which is what the .exe, the saves and the translations
+    /// go by.
+    /// </summary>
+    public static EncryptionScheme Fitting(EncryptionScheme told, string folder)
+    {
+        var views = Archives(folder);
+        try
+        {
+            // (archives without keys: every scheme opens them; none with a known start: nothing tells)
+            if (views.Count == 0 || WarcOpener.ArchiveVersion(views[0].Name) is { } version && WarcOpener.NeedsNoScheme(version))
+                return told;
+            var trial = Try(told, views);
+            if (trial.Decodes || trial is { Opened: > 0, Tried: 0 })
+                return told;
+            foreach (var candidate in Detect(views, default))
+                if (FormatManager.Instance.GetScheme(candidate.Name) is { } found)
+                    return found.Named(told);
+            return told;
+        }
+        finally
+        {
+            foreach (var v in views)
+                v.Dispose();
+        }
+    }
+
+    /// <summary>The folder's .WAR files, the smallest first (none when one cannot be read).</summary>
+    private static List<ArcView> Archives(string folder)
+    {
+        var views = new List<ArcView>();
+        if (!Directory.Exists(folder))
+            return views;
+        try
+        {
+            foreach (var path in Directory.EnumerateFiles(folder).Where(f => f.EndsWith(".war", StringComparison.OrdinalIgnoreCase))
+                         .OrderBy(f => new FileInfo(f).Length).ToList())
+                views.Add(new ArcView(path));
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            foreach (var v in views)
+                v.Dispose();
+            views.Clear();
+        }
+        return views;
+    }
+
+    private static List<Candidate> Detect(List<ArcView> views, CancellationToken cancel)
+    {
+        var results = new List<Candidate>();
+        foreach (var scheme in FormatManager.Instance.KnownSchemes)
+        {
+            cancel.ThrowIfCancellationRequested();
+            if (Try(scheme, views) is { Decodes: true } trial)
+                results.Add(new Candidate(scheme.Name, trial.Right, trial.Tried));
+        }
         return results.OrderByDescending(c => c.Tried).ThenBy(c => c.Name, StringComparer.OrdinalIgnoreCase).ToList();
     }
 
-    /// <summary>The scheme as a candidate when every file tried came out right, else null.</summary>
-    private static Candidate? Try(EncryptionScheme scheme, List<ArcView> views)
+    /// <summary>What came of a scheme on the archives: how many of them it opened, the files tried and right.</summary>
+    private readonly record struct Trial(int Opened, int Right, int Tried)
     {
-        int right = 0, tried = 0;
+        public bool Decodes => Tried > 0 && Right == Tried;
+    }
+
+    /// <summary>The scheme on a few files of the archives, up to the first archive with one that came out wrong.</summary>
+    private static Trial Try(EncryptionScheme scheme, List<ArcView> views)
+    {
+        int opened = 0, right = 0, tried = 0;
         foreach (var view in views)
         {
             if (tried >= FilesInAll)
@@ -78,6 +126,7 @@ public static class SchemeDetector
             }
             if (archive == null)
                 continue;
+            opened++;
             int here = 0;
             foreach (var entry in archive.Entries)
             {
@@ -99,9 +148,9 @@ public static class SchemeDetector
             }
             // a file that came out wrong: no need to go on
             if (right < tried)
-                return null;
+                break;
         }
-        return tried > 0 && right == tried ? new Candidate(scheme.Name, right, tried) : null;
+        return new Trial(opened, right, tried);
     }
 
     /// <summary>The first bytes a file of that name has once decoded, or null for one without such a start.</summary>

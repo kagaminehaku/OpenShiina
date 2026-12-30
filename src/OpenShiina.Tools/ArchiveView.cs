@@ -234,7 +234,7 @@ public sealed class ArchiveView : UserControl
 
     /// <summary>
     /// The archive opened with <paramref name="scheme"/>, or with Auto by the game's .exe next to
-    /// it, else by the keys of the folder's archives (SchemeDetector): (archive, how its scheme
+    /// it (with the keys its archives need: SchemeDetector.Fitting), else by the keys of the folder's archives (SchemeDetector): (archive, how its scheme
     /// was found or why it did not open, the frames of a standalone .S25).
     /// </summary>
     private static (WarcArchive? Archive, string? Found, List<S25Frame>? Frames) OpenFile(string path, EncryptionScheme? scheme)
@@ -242,7 +242,11 @@ public sealed class ArchiveView : UserControl
         var view = new ArcView(path);
         try
         {
-            if (WarcOpener.TryOpen(view, scheme) is { } warc)
+            var told = scheme;
+            if (told == null && WarcOpener.IsWarc(view) && FormatManager.Instance.LookupGame(path) is { } game
+                && FormatManager.Instance.GetScheme(game) is { } byName && Path.GetDirectoryName(Path.GetFullPath(path)) is { } beside)
+                told = SchemeDetector.Fitting(byName, beside);
+            if (WarcOpener.TryOpen(view, told) is { } warc)
                 return (warc, null, null);
             if (!WarcOpener.IsWarc(view))
             {

@@ -65,9 +65,10 @@ public:
     /// Full path of a loose file of the game folder, or none.
     std::optional<std::string> LooseFile(const std::string& path);
 
-    /// The code page the game's text is in, told by its scenarios' bytes: 932 (Shift-JIS) for the
-    /// games as made, 950 (Big5) or 936 (GBK) for the Chinese translations that rewrote the
-    /// scenarios and were played on a Chinese Windows. Looked at once.
+    /// The code page the game's text is in, told by its scenarios' bytes, or by its SCN modules'
+    /// strings when it has no scenarios: 932 (Shift-JIS) for the games as made, 950 (Big5) or 936
+    /// (GBK) for the Chinese releases that rewrote the text and were played on a Chinese Windows.
+    /// Looked at once.
     int TextCodePage();
 
 private:

@@ -113,7 +113,10 @@ ArcFormats.dll through reflection, scratch rangetest): 3,600 random inputs of 2 
 bytes, 5.6 MB out, every output the same, also where it does not fit (0). Archives
 of 1.0 and 1.1 need no scheme: a game with no GameMap entry gets one without keys named after
 its folder (FormatManager.SchemeForArchive, used by the library, both players and ScnBoot), so
-its saves have a folder of their own. 1.0 and 1.1 checked on archives made as the formats are
+its saves have a folder of their own. With keys, the scheme the .exe name tells is tried on a few
+files first (SchemeDetector.Fitting): another release can have the same .exe name and other keys
+(Cleavage's v2.37 releases), and then gets those of the first scheme that decodes its files, under
+the name the .exe tells. 1.0 and 1.1 checked on archives made as the formats are
 (scratch oldwarc: both versions, a Ylz entry); none of those games is here (Forest's, before
 ShiinaRio). Of 1.2-1.6, Ao no Juuai's archives are 1.5 and the game plays through.
 

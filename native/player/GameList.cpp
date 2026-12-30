@@ -12,6 +12,7 @@
 #include "archives/FormatManager.h"
 #include "archives/WarcOpener.h"
 #include "game/GameData.h"
+#include "game/SchemeDetector.h"
 #include "platform/Files.h"
 #include "text/Text.h"
 
@@ -254,7 +255,7 @@ std::shared_ptr<const archives::EncryptionScheme> SchemeFor(const std::string& p
         return nullptr;
     auto* formats = archives::FormatManager::Instance();
     if (auto scheme = formats->SchemeForArchive(*archive))
-        return scheme;
+        return game::SchemeDetector::Fitting(scheme, path);
     auto played = ReadRecords(records);
     auto record = played.find(Files::FileName(path));
     return record != played.end() && !record->second.Scheme.empty() ? formats->GetScheme(record->second.Scheme) : nullptr;

@@ -92,15 +92,16 @@ public static class GameLibrary
     }
 
     /// <summary>
-    /// The scheme to open the game in <paramref name="folder"/> with: the one its .exe tells, else
-    /// the one chosen for it; null when neither.
+    /// The scheme to open the game in <paramref name="folder"/> with: the one its .exe tells (with
+    /// the keys its archives need: SchemeDetector.Fitting), else the one chosen for it; null when
+    /// neither. Its name is always the one <see cref="Identify"/> gives, which reads no archive.
     /// </summary>
     public static EncryptionScheme? SchemeFor(string folder)
     {
         if (GameData.FindArchive(folder) is not { } archive)
             return null;
         if (FormatManager.Instance.SchemeForArchive(archive) is { } scheme)
-            return scheme;
+            return SchemeDetector.Fitting(scheme, folder);
         return Read()?.FirstOrDefault(g => SameFolder(g.Folder, folder))?.Scheme is { } chosen
             ? FormatManager.Instance.GetScheme(chosen)
             : null;

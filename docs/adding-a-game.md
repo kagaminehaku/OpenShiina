@@ -50,7 +50,9 @@ every S25 (index and row tables inside the file), scenario TXT (strict Shift-JIS
 (page CRCs). It also lists the names found in more than one archive.
 
 - **GameMap**: the scheme was detected, not found by the .exe name: add the .exe's name to
-  Formats.Json's GameMap (the players find a game by it).
+  Formats.Json's GameMap (the players find a game by it). "GameMap, its keys detected": the .exe
+  names a game whose keys do not decode these archives (another release of it), and the first
+  scheme that does lends its keys; nothing to add when every file comes out whole.
 - **No scheme**: no keys for this game yet. They can be taken from the executable
   (engine-notes.md, "A scheme from the executable"; from a memory dump when the .exe is packed),
   and the ExtraCrypt from its plug-in (the `YPK` block).

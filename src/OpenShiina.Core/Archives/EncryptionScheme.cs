@@ -28,6 +28,16 @@ public class EncryptionScheme
     /// named as the game it opens is (its folder, for a game no GameMap entry tells).
     /// </summary>
     public static EncryptionScheme Warc110(string name) => new() { Name = name, EntryNameSize = 0x10 };
+
+    /// <summary>These keys as the game <paramref name="game"/> is the scheme of (SchemeDetector.Fitting).</summary>
+    public EncryptionScheme Named(EncryptionScheme game)
+    {
+        var copy = (EncryptionScheme)MemberwiseClone();
+        copy.Name = game.Name;
+        copy.OriginalTitle = game.OriginalTitle;
+        copy.LargeAddressAware = game.LargeAddressAware;
+        return copy;
+    }
 }
 
 public interface IDecryptExtra

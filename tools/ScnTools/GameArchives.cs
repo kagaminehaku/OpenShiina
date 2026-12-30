@@ -11,7 +11,7 @@ sealed class GameArchives : IDisposable
 {
     public string Folder { get; }
     public EncryptionScheme Scheme { get; }
-    /// <summary>How the scheme was found: "GameMap" or "detected".</summary>
+    /// <summary>How the scheme was found: "GameMap", "GameMap, its keys detected" or "detected".</summary>
     public string SchemeSource { get; }
     /// <summary>The engine version RIO.INI (or the .INI of an older build) names, as "2.50", or "".</summary>
     public string EngineVersion { get; }
@@ -44,6 +44,12 @@ sealed class GameArchives : IDisposable
         {
             source = "GameMap";
             scheme = FormatManager.Instance.SchemeForArchive(first);
+            // another release with the same .exe name: the keys its archives need
+            if (scheme != null && SchemeDetector.Fitting(scheme, folder) is var fitting && fitting != scheme)
+            {
+                source = "GameMap, its keys detected";
+                scheme = fitting;
+            }
         }
         if (scheme == null)
         {

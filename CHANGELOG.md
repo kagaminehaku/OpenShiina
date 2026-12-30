@@ -4,6 +4,17 @@ What changed in each release of OpenShiina, the newest first. The downloads are 
 [Releases](https://github.com/kagaminehaku/OpenShiina/releases) page; the state of every game is in
 [docs/compatibility.md](docs/compatibility.md).
 
+## Unreleased
+
+- **Cleavage's later releases start**
+  ([#9](https://github.com/kagaminehaku/OpenShiina/issues/9)): the budget release of 2007 and the
+  traditional Chinese one (engine v2.37) have the same `CLEAVAGE.EXE` as the game of 2005 and other
+  keys, and stopped with "start.scn (START.SCN): Invalid zlib data". When the keys a game's `.exe`
+  name tells do not decode its archives, the player now takes the known keys that do; its name and
+  saves stay the game's.
+- **Chinese text of games without scenario files**: a game whose text is in its SCN modules, as
+  Cleavage's, now has its code page (Big5 or GBK) told from the modules' strings; it showed boxes.
+
 ## 0.9.2.1 (2026-12-17)
 
 - **Linux: games play again**: 0.9.2's engine library was built on a system with glibc 2.43 and

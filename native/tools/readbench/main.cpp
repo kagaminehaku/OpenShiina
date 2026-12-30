@@ -11,6 +11,7 @@
 
 #include "archives/FormatManager.h"
 #include "archives/WarcOpener.h"
+#include "game/SchemeDetector.h"
 #include "platform/Files.h"
 #include "text/Text.h"
 
@@ -102,7 +103,7 @@ int Run(int argc, const std::string* argv)
         std::fprintf(stderr, "%s: no .WAR archive in the folder\n", folder.c_str());
         return 1;
     }
-    auto scheme = FormatManager::Instance()->SchemeForArchive(Files::Combine(folder, wars.front()));
+    auto scheme = game::SchemeDetector::Fitting(FormatManager::Instance()->SchemeForArchive(Files::Combine(folder, wars.front())), folder);
     if (!scheme)
     {
         std::fprintf(stderr, "%s: no scheme in Formats.Json opens its archives\n", folder.c_str());

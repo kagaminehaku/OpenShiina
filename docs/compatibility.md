@@ -853,6 +853,14 @@ scenario TXT, so it was not swept: each of its two routes was run to its end in 
 clicks (Teri, 34 modules, six times; Saya, 19 modules, started at its first module), with no
 error.
 
+Its two later releases have the same CLEAVAGE.EXE name and engine v2.37 (2026-12-31): the budget
+release of 2007-02-23, and Future-Digi's in traditional Chinese (Big5; "[Rio Shiina v2.37]"). The
+2005 game's keys do not decode their archives ("start.scn (START.SCN): Invalid zlib data"); CC
+Hospital's do, all 2,521 and 2,522 files checked whole, and the player finds them by itself
+(SchemeDetector.Fitting). Their saves go to the 2005 game's folder. The Chinese text is told from
+the strings of the SCN modules (GameData::TextCodePage). Both run in scnboot from the logos into the
+first scene of Erika's route; neither was played through.
+
 **The games of 2026-11-11** (23 games tried at once with `tests/newgame.ps1`, swept on
 2026-11-12): Engage Links, Helter Skelter, Yakata Jukujo, Chikan Circle 2, Chikan Densha Otoko 2
 and Gaiden, Oshikake! Entremets, Intruder, Zettai Zetsumei Shoujo, Tsuyoimo x Yowaimo, Signalist

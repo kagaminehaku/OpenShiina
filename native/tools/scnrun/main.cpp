@@ -392,7 +392,7 @@ int Run(int argc, std::string* argv)
     std::string version = Match(ini, R"(v(\d+\.\d+))");
     std::string start = Trim(Match(ini, R"((?:^|\n)Scn=([^\n]+))"));
     auto archive = game::GameData::FindArchive(folder);
-    auto scheme = archive ? archives::FormatManager::Instance()->SchemeForArchive(*archive) : nullptr;
+    auto scheme = archive ? game::SchemeDetector::Fitting(archives::FormatManager::Instance()->SchemeForArchive(*archive), folder) : nullptr;
     if (!scheme)
     {
         std::printf("The game was not recognised.\n");

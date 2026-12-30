@@ -24,7 +24,9 @@ front), the size of its folder and saves, and **Play** in the corner.
 
 A game is recognised by its `.exe`, or by its archives' names. A game whose `.exe` the player
 does not know (renamed, or a version it does not list) is found by the keys that open its
-archives when it is added; when several games' keys fit, the player asks which game it is. The
+archives when it is added; when several games' keys fit, the player asks which game it is. When
+the `.exe` is known but its keys do not open the archives (another release of the game with the same
+`.exe` name), the player takes the known keys that do, and the game keeps its name and its saves. The
 list is kept in `library.json` next to the saves.
 
 ## Translations and new versions
@@ -58,9 +60,10 @@ measures: on Windows MS Gothic itself, elsewhere a Japanese font that is install
 instance, `fonts-noto-cjk` or `fonts-ipafont`), so text is close to the game's but not pixel for
 pixel.
 
-A game a Chinese translation rewrote in Big5 or GBK (its scenarios' bytes tell) has its text read
-and drawn in that code page, as on the Chinese Windows it was played on, with a Chinese font in
-place of MS Gothic (MingLiU or SimSun on Windows, Noto Sans CJK TC / SC elsewhere).
+A game a Chinese translation rewrote in Big5 or GBK (its scenarios' bytes tell, or its SCN
+modules' strings when it has no scenarios) has its text read and drawn in that code page, as on the
+Chinese Windows it was played on, with a Chinese font in place of MS Gothic (MingLiU or SimSun on
+Windows, Noto Sans CJK TC / SC elsewhere).
 
 ## Controls
 

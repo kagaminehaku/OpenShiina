@@ -71,6 +71,71 @@ std::vector<std::string> Sorted(std::vector<std::string> names)
     return names;
 }
 
+// What TextCodePage goes by: pairs of a text's bytes, and how many have which lead or trail
+struct PairCount
+{
+    size_t Pairs = 0, SjisLeads = 0, KanaLeads = 0, LowTrails = 0;
+
+    void Add(uint8_t lead, uint8_t trail)
+    {
+        Pairs++;
+        if (lead <= 0x9F)
+            SjisLeads++;
+        else if (lead <= 0xDF)
+            KanaLeads++;
+        if (trail >= 0x40 && trail <= 0x7E)
+            LowTrails++;
+    }
+};
+
+// Fewer pairs tell nothing
+constexpr size_t EnoughPairs = 200;
+
+/// The pairs of a scenario TXT: text from end to end.
+void CountPairs(const Bytes& bytes, PairCount& count)
+{
+    for (size_t i = 0; i + 1 < bytes.size(); i++)
+        if (bytes[i] >= 0x80)
+        {
+            count.Add(bytes[i], bytes[i + 1]);
+            i++;
+        }
+}
+
+/// The pairs of an SCN module's strings: its code has them as operands, a byte 10, the text and a
+/// 0. Only those that are text throughout (printable ASCII, and pairs whose bytes can be a lead and
+/// a trail) with four pairs or more count: the code and data around them have bytes of any value.
+void CountModulePairs(const Bytes& bytes, PairCount& count)
+{
+    for (size_t start = 0; start < bytes.size(); start++)
+    {
+        if (bytes[start] != 0x10)
+            continue;
+        size_t at = start + 1, pairs = 0;
+        while (at < bytes.size() && bytes[at] != 0)
+        {
+            if (bytes[at] >= 0x81 && bytes[at] <= 0xFE && at + 1 < bytes.size() && bytes[at + 1] >= 0x40)
+            {
+                pairs++;
+                at += 2;
+            }
+            else if (bytes[at] >= 0x20 && bytes[at] <= 0x7E)
+                at++;
+            else
+                break;
+        }
+        if (pairs < 4 || at >= bytes.size() || bytes[at] != 0)
+            continue;
+        for (size_t i = start + 1; i < at; i++)
+            if (bytes[i] >= 0x81)
+            {
+                count.Add(bytes[i], bytes[i + 1]);
+                i++;
+            }
+        start = at;
+    }
+}
+
 bool IsEngineIni(const std::string& path)
 {
     Bytes bytes;
@@ -402,44 +467,42 @@ int GameData::TextCodePage()
 {
     if (m_codePage)
         return *m_codePage;
-    // The scenarios' byte pairs (a byte from 0x80 on starts one in all three code pages): Shift-JIS
+    // The text's byte pairs (a byte from 0x80 on starts one in all three code pages): Shift-JIS
     // has its kana and most kanji at leads 81-9F, Big5 and GBK nearly every character at A1-F7,
     // where Shift-JIS has half-width katakana (A1-DF), rare in a script. Big5's trail bytes start
     // at 40, GB2312's (the characters GBK's texts use) at A1
-    size_t pairs = 0, sjisLeads = 0, kanaLeads = 0, lowTrails = 0;
-    int files = 0;
-    for (const auto& name : Names(".TXT"))
+    PairCount count;
+    // The first files of the extension, until 20,000 pairs
+    auto look = [&](const char* extension, int most, void (*add)(const Bytes&, PairCount&)) {
+        int files = 0;
+        for (const auto& name : Names(extension))
+        {
+            Bytes bytes;
+            try
+            {
+                if (!Read(name, bytes, {extension}))
+                    continue;
+            }
+            catch (const std::exception&)
+            {
+                continue;
+            }
+            add(bytes, count);
+            if (++files >= most || count.Pairs >= 20000)
+                break;
+        }
+    };
+    look(".TXT", 16, CountPairs);
+    // A game without scenarios, or with next to nothing in them, has its text in the modules
+    // (Cleavage); some of those have code alone
+    if (count.Pairs < EnoughPairs)
     {
-        Bytes bytes;
-        try
-        {
-            if (!Read(name, bytes, {".TXT"}))
-                continue;
-        }
-        catch (const std::exception&)
-        {
-            continue;
-        }
-        for (size_t i = 0; i + 1 < bytes.size(); i++)
-        {
-            uint8_t lead = bytes[i];
-            if (lead < 0x80)
-                continue;
-            uint8_t trail = bytes[++i];
-            pairs++;
-            if (lead <= 0x9F)
-                sjisLeads++;
-            else if (lead <= 0xDF)
-                kanaLeads++;
-            if (trail >= 0x40 && trail <= 0x7E)
-                lowTrails++;
-        }
-        if (++files >= 16 || pairs >= 20000)
-            break;
+        count = {};
+        look(".SCN", 64, CountModulePairs);
     }
     int page = 932;
-    if (pairs >= 200 && kanaLeads > pairs / 2 && sjisLeads < pairs / 5)
-        page = lowTrails > pairs / 10 ? 950 : 936;
+    if (count.Pairs >= EnoughPairs && count.KanaLeads > count.Pairs / 2 && count.SjisLeads < count.Pairs / 5)
+        page = count.LowTrails > count.Pairs / 10 ? 950 : 936;
     m_codePage = page;
     return page;
 }

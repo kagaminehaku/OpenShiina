@@ -13,6 +13,7 @@
 
 #include "archives/FormatManager.h"
 #include "game/GameData.h"
+#include "game/SchemeDetector.h"
 #include "platform/Files.h"
 #include "scripting/ScnVm.h"
 #include "scripting/X86Routine.h"
@@ -47,7 +48,7 @@ int Run(int argc, std::string* argv)
     }
     archives::FormatManager::SetInstance(std::make_unique<archives::FormatManager>(Files::Combine(argv[1], "Formats.Json")));
     auto archive = game::GameData::FindArchive(argv[2]);
-    auto scheme = archive ? archives::FormatManager::Instance()->SchemeForArchive(*archive) : nullptr;
+    auto scheme = archive ? game::SchemeDetector::Fitting(archives::FormatManager::Instance()->SchemeForArchive(*archive), argv[2]) : nullptr;
     if (!scheme)
     {
         std::printf("%s: not recognised\n", argv[2].c_str());
