@@ -19,7 +19,7 @@ with, and the other ShiinaRio games of GARbro-Mod's scheme database. Their archi
 WARC version (1.0 to 1.7; 1.0 and 1.1 need no keys); whether a game plays depends on its engine
 version. The interpreter runs engine versions 2.02 to 2.20, 2.30, 2.31 and 2.33 to 2.50; see [engine-notes.md](engine-notes.md), section 1 ("The schemes", "WARC versions") and section 10.
 Try a game with `ScnTools opcheck <game folder>` first: the opcodes and DLL functions of all its
-scripts the player does not run yet (none in the 164 games, 167 releases, that play through, but for Hitozuma
+scripts the player does not run yet (none in the 164 games, 169 releases, that play through, but for Hitozuma
 Gui's, Tanetsuke Mura's and Boku Igai's `FE10`, the latter's `FDF2` and Chikan Circle's `FE2E` and `FE2F`, in branches never
 taken; all of them play through, as the table above has them). Then ScnBoot
 (`tests/OpenShiina.ScnBoot`): it plays the game without a screen and says where it stops; and
@@ -77,13 +77,13 @@ of those versions it does not list.
 | Classmate no Okaa-san | クラスメイトのお母さん | 2006-08-04 | [v5862](https://vndb.org/v5862) | v2.37 | ✅ Plays through | 2026-11-19 |
 | Otome Juurin Yuugi | 乙女蹂躙遊戯～Maiden Infringement Play～ | 2006-12-22 | [v4352](https://vndb.org/v4352) | v2.37 | ✅ Plays through | 2026-11-19 |
 | Jukubo Gui ~Moto Guradoru no Okaa-san~ | 熟母喰い ～元グラドルのお母さん～ | 2007-01-19 | [v3358](https://vndb.org/v3358) | v2.37 | ✅ Plays through | 2026-11-19 |
-| Cleavage [Low Price Edition] | CLEAVAGE 廉価版 | 2007-02-23 | [r1878](https://vndb.org/r1878) | v2.37 | 🟡 Starts | 2026-12-31 |
+| Cleavage [Low Price Edition] | CLEAVAGE 廉価版 | 2007-02-23 | [r1878](https://vndb.org/r1878) | v2.37 | ✅ Plays through | 2026-12-31 |
 | Yakata Jukujo ~The Immoral Residence~ | 館熟女 ～The immoral residence～ | 2007-03-23 | [v6109](https://vndb.org/v6109) | v2.37 | ✅ Plays through | 2026-11-20 |
 | Houkago no Hoken'i ~Ane Juujoku~ | 放課後の保健医 ～姉・汁辱～ | 2007-03-30 | [v3043](https://vndb.org/v3043) | v2.37 | ✅ Plays through | 2026-11-20 |
 | Tentacle Busters | テンタクル☆バスターズ 対未確認生命体交渉係り | 2007-04-27 | [v3795](https://vndb.org/v3795) | v2.38 | ✅ Plays through | 2026-11-19 |
 | Draculius | ドラクリウス | 2007-05-25 | [v453](https://vndb.org/v453) | v2.38 | ✅ Plays through | 2026-11-12 |
 | Tsukutori | つくとり | 2007-05-25 | [v637](https://vndb.org/v637) | v2.37 | ✅ Plays through | 2026-11-19 |
-| Cleavage [Chinese] | 雙峰 CLEAVAGE (Traditional Chinese) | 2007-07-05 | [r7568](https://vndb.org/r7568) | v2.37 | 🟡 Starts | 2026-12-31 |
+| Cleavage [Chinese] | 雙峰 CLEAVAGE (Traditional Chinese) | 2007-07-05 | [r7568](https://vndb.org/r7568) | v2.37 | ✅ Plays through | 2026-12-31 |
 | Metro Chikansen  ~Kairaku Jousha Annai~ | 牝トロ痴漢線 ～快楽嬢射案内～ | 2007-07-06 | [v5266](https://vndb.org/v5266) | v2.38 | ✅ Plays through | 2026-11-19 |
 | Nagagutsu wo Haita Deco | 長靴をはいたデコ | 2007-09-28 | [v606](https://vndb.org/v606) | v2.39 | ✅ Plays through | 2026-11-20 |
 | Tsui☆Teru | ツイ☆てる | 2007-11-22 | [v454](https://vndb.org/v454) | v2.40 | ✅ Plays through | 2026-11-19 |
@@ -860,8 +860,11 @@ release of 2007-02-23, and Future-Digi's in traditional Chinese (Big5; "[Rio Shi
 2005 game's keys do not decode their archives ("start.scn (START.SCN): Invalid zlib data"); CC
 Hospital's do, all 2,521 and 2,522 files checked whole, and the player finds them by itself
 (SchemeDetector.Fitting). Their saves go to the 2005 game's folder. The Chinese text is told from
-the strings of the SCN modules (GameData::TextCodePage). Both run in scnboot from the logos into the
-first scene of Erika's route; neither was played through.
+the strings of the SCN modules (GameData::TextCodePage). Both play through: in scnboot each of the 53
+modules of its two routes, started in place of the first one (`SCNBOOT_MODULE`), ran to the next one
+with no error (TERI21's and TERI30's choices need the `safe` clicks), and each route ran from the
+title's own button to its end and back to the title (Erika's by TERI32 to 34; TERI31's ending as a
+module of its own). Sayaka's button on the title opens once Erika's route was finished.
 
 **The games of 2026-11-11** (23 games tried at once with `tests/newgame.ps1`, swept on
 2026-11-12): Engage Links, Helter Skelter, Yakata Jukujo, Chikan Circle 2, Chikan Densha Otoko 2

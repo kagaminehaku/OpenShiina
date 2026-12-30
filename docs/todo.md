@@ -84,7 +84,7 @@ The plan, its steps and what each part of the C# engine still lacks in C++: [hyb
 
 ## Other ShiinaRio games
 
-`Formats.Json` has the keys of 164 games; 167 releases play through (compatibility.md). For a new one:
+`Formats.Json` has the keys of 164 games; 169 releases play through (compatibility.md). For a new one:
 `ScnTools opcheck`, then `tests/sweep.ps1`.
 
 - [ ] **Keys for the 2 games without them** (Delicious Way, Mahou no Shippo na Dai Ni wa;

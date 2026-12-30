@@ -6,7 +6,7 @@ What changed in each release of OpenShiina, the newest first. The downloads are 
 
 ## Unreleased
 
-- **Cleavage's later releases start**
+- **Cleavage's later releases play through** (164 games, 169 releases)
   ([#9](https://github.com/kagaminehaku/OpenShiina/issues/9)): the budget release of 2007 and the
   traditional Chinese one (engine v2.37) have the same `CLEAVAGE.EXE` as the game of 2005 and other
   keys, and stopped with "start.scn (START.SCN): Invalid zlib data". When the keys a game's `.exe`

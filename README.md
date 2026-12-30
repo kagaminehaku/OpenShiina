@@ -24,7 +24,7 @@
 
 - **Cross-platform:** Windows (x64, ARM64), macOS (Apple Silicon, Intel), Linux, Android, and [Nintendo Switch](docs/switch.md) — powered by a shared C++ engine core (`native/`).
 - **Original behaviour:** executes the games' own SCN bytecode and embedded x86 routines, keeping original menus, effects, saves, and settings.
-- **Broad compatibility:** **164 games (167 releases)** play through across engine versions **2.02–2.50** ([full list](docs/compatibility.md)).
+- **Broad compatibility:** **164 games (169 releases)** play through across engine versions **2.02–2.50** ([full list](docs/compatibility.md)).
 - **Non-destructive translations:** picks up [shared translations](shared-translations) (92 titles in Vietnamese, 86 in English) and a game's own `translation/` folder, without modifying game files. Chinese releases and translations in Big5 or GBK are read as they are.
 
 > OpenShiina contains no game data — you need your own copy of the game. Status: early development (see [CHANGELOG.md](CHANGELOG.md) and [docs/todo.md](docs/todo.md)).
