@@ -25,7 +25,7 @@
 - **Cross-platform:** Windows (x64, ARM64), macOS (Apple Silicon, Intel), Linux, Android, and [Nintendo Switch](docs/switch.md) — powered by a shared C++ engine core (`native/`).
 - **Original behaviour:** executes the games' own SCN bytecode and embedded x86 routines, keeping original menus, effects, saves, and settings.
 - **Broad compatibility:** **164 games (167 releases)** play through across engine versions **2.02–2.50** ([full list](docs/compatibility.md)).
-- **Non-destructive translations:** built-in support for shared and local translation folders without modifying game files.
+- **Non-destructive translations:** picks up [shared translations](shared-translations) (92 titles in Vietnamese, 86 in English) and a game's own `translation/` folder, without modifying game files. Chinese releases and translations in Big5 or GBK are read as they are.
 
 > OpenShiina contains no game data — you need your own copy of the game. Status: early development (see [CHANGELOG.md](CHANGELOG.md) and [docs/todo.md](docs/todo.md)).
 
@@ -60,7 +60,7 @@ Download prebuilt packages for all platforms (including Android `.apk` and Switc
 | **Android** | App storage (backed up with phone) | Tap to click, two-finger scroll for wheel/backlog, side action bar |
 | **Switch** | `sdmc:/OpenShiina` | Homebrew `.nro` / `.nsp` — see [docs/switch.md](docs/switch.md) |
 
-Full controls, graphics settings (sharp scaling, FSR 1, Anime4K), logs, and environment variables: **[docs/player.md](docs/player.md)**.
+Full controls, graphics settings (sharp scaling, FSR 1, Anime4K, GPU mode), logs, and environment variables: **[docs/player.md](docs/player.md)**.
 
 ## Screenshots
 
@@ -78,6 +78,8 @@ Full controls, graphics settings (sharp scaling, FSR 1, Anime4K), logs, and envi
 |---|---|---|
 | ![Shiina theme](docs/images/home.png) | ![Parchment theme](docs/images/theme-parchment.png) | ![Graphite theme](docs/images/theme-graphite.png) |
 | Shiina (default) | Parchment | Graphite |
+
+Also: White, and *As the system* (White or Graphite, as the system's colours are light or dark).
 
 </details>
 
