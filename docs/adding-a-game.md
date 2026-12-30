@@ -127,11 +127,12 @@ It stops on a script error with the opcode and where; the usual first stops:
 still after a line of its last message).
 
 A game whose story is in SCN modules and has no scenario TXT (Cleavage, Tekoire Princess!) cannot
-be swept: run it from its title in scnboot for a long time instead, with `SCNBOOT_SWEEP=1`,
-`SCNBOOT_SWEEP_STUCK` very large, `SCNBOOT_MOUSE` clicking the title's START (`frame:x,y:1`) and
-`SCNBOOT_SWEEP_FROM` after it, and `SCNBOOT_FILES=1` to see which modules load; a route the
-clicks never choose can be started by `SCNBOOT_FILE` (its first module read in place of the
-other route's).
+be swept by sweep.ps1: run it in scnboot, with `SCNBOOT_SWEEP=1`, `SCNBOOT_MOUSE` clicking the
+title's START (`frame:x,y:1`), `SCNBOOT_SWEEP_FROM` after it, and `SCNBOOT_FILES=1` to see which
+modules load. Module by module: `SCNBOOT_MODULE="first.scn=module.scn"` reads another module in
+place of the story's first one, and the run is done when the next one is read. Then from the title
+to the end, with `SCNBOOT_SWEEP_STUCK` very large; a route's button may open only with the saves of
+a run that finished another (`SCNBOOT_SAVES`).
 
 - **Stopped**: the scenario's log (`logs\<scenario>.txt`) says where; a missing file the scripts
   ask for (`0158`) may be one read from the wrong archive (step 2).

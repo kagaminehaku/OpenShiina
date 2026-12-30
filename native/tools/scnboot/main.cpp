@@ -14,6 +14,12 @@
 //                                  not counted); then the "[sweep]" line
 //   SCNBOOT_SWEEP_RETURN=0 / SCNBOOT_SWEEP_SHUFFLE=1 / SCNBOOT_SWEEP_FROM / SCNBOOT_SWEEP_UNTIL as ScnBoot's;
 //   SCNBOOT_SWEEP_ON=1: on into the scenarios after it (a scene that needs the story before it)
+//   SCNBOOT_MODULE="first.scn=module.scn"  a story of SCN modules, one module at a time: the first time
+//                                  the scripts read the module their story starts with, the other is
+//                                  read in its place; with SCNBOOT_SWEEP=1 the run ends when the module
+//                                  after it is read ("done (next module ...)"), or stuck when no file
+//                                  is read for the first time for SCNBOOT_SWEEP_STUCK frames
+//   SCNBOOT_FILES=1                the files of the archives as the scripts read them
 //   SCNBOOT_PRESS="frame:key[:frames],..."   SCNBOOT_MOUSE="frame:x,y[:buttons[:frames]];..."
 //   SCNBOOT_SAVES=folder (default: the temporary folder's openshiina-scnboot\<game>)
 //   SCNBOOT_CACHE=MB, SCNBOOT_BGLOAD=1, SCNBOOT_AHEAD=0, SCNBOOT_STALL=seconds (60) as ScnBoot's
@@ -21,7 +27,7 @@
 //   SCNBOOT_TRANSLATION=none (the original, whatever the game folder's translation\ holds) or a folder
 //
 // Not here (ScnBoot's alone, the C# engine's tools): the sweep's "auto" clicks (ClickSeeker),
-// SCNBOOT_MODULE, VERIFY_NATIVE (no x86 interpreter in the core yet), the GPU, pokes and dumps.
+// VERIFY_NATIVE (no x86 interpreter in the core yet), the GPU, pokes and dumps.
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -467,7 +473,36 @@ public:
         return (type & 0xF) == 4 || (type & 0xF) == 3 ? 6 : 1;    // yes / OK
     }
 
-    bool ReadFile(const std::string& name, Bytes& data) override { return m_data.Read(Slashes(Utf8(name)), data); }
+    // SCNBOOT_MODULE: whether the module was read in the first one's place, the module read after it,
+    // and the frame of the last file read for the first time (the story going on)
+    bool ModuleSwapped = false;
+    std::string NextModule;
+    int LastNewFile = 0;
+
+    bool ReadFile(const std::string& name, Bytes& data) override
+    {
+        std::string path = Slashes(Utf8(name));
+        std::string file = Text::FoldCase(path);
+        file = file.substr(file.find_last_of("/\\") + 1);
+        if (m_module.size() == 2 && file.ends_with(Text::FoldCase(".scn")))
+        {
+            if (!ModuleSwapped && file == Text::FoldCase(m_module[0]))
+            {
+                ModuleSwapped = true;
+                path = path.substr(0, path.size() - file.size()) + m_module[1];
+                file = Text::FoldCase(m_module[1]);
+                std::printf("[module] %s in place of %s at %d\n", m_module[1].c_str(), m_module[0].c_str(), Frame);
+            }
+            else if (ModuleSwapped && NextModule.empty() && file != Text::FoldCase(m_module[1]))
+                NextModule = file;
+        }
+        bool read = m_data.Read(path, data);
+        if (m_filesRead.insert(file).second)
+            LastNewFile = Frame;
+        if (m_traceFiles)
+            std::printf("[file] %s %lld at %d\n", path.c_str(), read ? (long long)data.size() : -1LL, Frame);
+        return read;
+    }
     std::optional<int64_t> ArchiveFileSize(const std::string& name) override { return m_data.Size(Slashes(Utf8(name))); }
     std::optional<int64_t> ArchiveFileSize(const std::string& archive, const std::string& name) override
     {
@@ -561,6 +596,9 @@ private:
 
     game::GameData& m_data;
     std::string m_saveFolder;
+    std::vector<std::string> m_module = Split(Env("SCNBOOT_MODULE"), '=');
+    std::set<std::string> m_filesRead;
+    bool m_traceFiles = Env("SCNBOOT_FILES") == "1";
 #ifdef _WIN32
     platform::GdiFonts m_fonts;
     platform::GdiShapes m_shapes;
@@ -916,6 +954,11 @@ int Run(int argc, std::string* argv)
                 }
                 if (!sweepEnd && !sweepOn && sweepTotal > 0 && int(sweepSeen.size()) >= sweepTotal)
                     sweepEnd = "done (every line)";
+                // SCNBOOT_MODULE: the module's end is the next one read
+                if (!sweepEnd && !host.NextModule.empty())
+                    sweepEnd = std::format("done (next module {})", host.NextModule);
+                if (host.ModuleSwapped)
+                    sweepLastNew = std::max(sweepLastNew, host.LastNewFile);
                 // A movie playing (an ending of minutes) is not standing still
                 if (vm.MoviePlaying())
                     sweepLastNew = frame;
