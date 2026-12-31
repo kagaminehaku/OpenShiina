@@ -216,18 +216,11 @@ public static class AppUpdater
     /// <summary>
     /// Puts a new file in the program's folder, never written into the one there: the C++ engine's
     /// library stays loaded once a game was played, and Windows refuses to write into it, while
-    /// elsewhere its code changed under the running program, which crashed as it quit. On Windows, and
-    /// for the program itself, the old file is moved aside (".old") first; else the new one is written
-    /// beside it, then renamed over it.
+    /// elsewhere its code changed under the running program, which crashed as it quit. The old file is
+    /// moved aside (".old") first, so that all of them can be put back.
     /// </summary>
-    private static void PutFile(string from, string to, bool isProgram, List<string> aside)
+    private static void PutFile(string from, string to, List<string> aside)
     {
-        if (!OperatingSystem.IsWindows() && !isProgram)
-        {
-            File.Copy(from, to + ".new", overwrite: true);
-            File.Move(to + ".new", to, overwrite: true);
-            return;
-        }
         if (File.Exists(to))
         {
             File.Move(to, to + ".old", overwrite: true);
@@ -260,7 +253,7 @@ public static class AppUpdater
         try
         {
             foreach (var file in Directory.EnumerateFiles(source))
-                PutFile(file, Path.Combine(here, Path.GetFileName(file)), Path.GetFileName(file) == name, aside);
+                PutFile(file, Path.Combine(here, Path.GetFileName(file)), aside);
             if (!OperatingSystem.IsWindows())
                 File.SetUnixFileMode(program, File.GetUnixFileMode(program + ".old"));
         }
@@ -303,7 +296,7 @@ public static class AppUpdater
         if (File.Exists(newProgram) && File.Exists(newEngine) && File.Exists(engine)
             && new FileInfo(newProgram).Length == new FileInfo(program).Length
             && !File.ReadAllBytes(newEngine).AsSpan().SequenceEqual(File.ReadAllBytes(engine)))
-            PutFile(newEngine, engine, isProgram: false, []);
+            PutFile(newEngine, engine, []);
     }
 
     /// <summary>At the start: the program and the engine an update replaced are deleted, and the downloaded package.</summary>
