@@ -214,19 +214,26 @@ public static class AppUpdater
     }
 
     /// <summary>
-    /// Puts a new file in the program's folder. Not on Windows: written beside the one there, then
-    /// renamed over it. File.Copy writes into the old file itself, and the C++ engine's library stays
-    /// mapped once a game was played: its code changed under the running program, which crashed as it quit.
+    /// Puts a new file in the program's folder, never written into the one there: the C++ engine's
+    /// library stays loaded once a game was played, and Windows refuses to write into it, while
+    /// elsewhere its code changed under the running program, which crashed as it quit. On Windows, and
+    /// for the program itself, the old file is moved aside (".old") first; else the new one is written
+    /// beside it, then renamed over it.
     /// </summary>
-    private static void PutFile(string from, string to)
+    private static void PutFile(string from, string to, bool isProgram, List<string> aside)
     {
-        if (OperatingSystem.IsWindows())
+        if (!OperatingSystem.IsWindows() && !isProgram)
         {
-            File.Copy(from, to, overwrite: true);
+            File.Copy(from, to + ".new", overwrite: true);
+            File.Move(to + ".new", to, overwrite: true);
             return;
         }
-        File.Copy(from, to + ".new", overwrite: true);
-        File.Move(to + ".new", to, overwrite: true);
+        if (File.Exists(to))
+        {
+            File.Move(to, to + ".old", overwrite: true);
+            aside.Add(to);
+        }
+        File.Copy(from, to);
     }
 
     /// <summary>The desktop: the package's files in place of the running program's, the new program started.</summary>
@@ -249,45 +256,68 @@ public static class AppUpdater
         if (from == null)
             return false;
         string source = Path.GetDirectoryName(from)!;
-        string old = program + ".old";
-        try
-        {
-            if (File.Exists(old))
-                File.Delete(old);
-            File.Move(program, old);
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-        {
-            return false;
-        }
+        var aside = new List<string>();
         try
         {
             foreach (var file in Directory.EnumerateFiles(source))
-                PutFile(file, Path.Combine(here, Path.GetFileName(file)));
+                PutFile(file, Path.Combine(here, Path.GetFileName(file)), Path.GetFileName(file) == name, aside);
             if (!OperatingSystem.IsWindows())
-                File.SetUnixFileMode(program, File.GetUnixFileMode(old));
+                File.SetUnixFileMode(program, File.GetUnixFileMode(program + ".old"));
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
-            // Put the running one back
-            if (!File.Exists(program))
-                File.Move(old, program);
+            // The old files back: a new program beside the old engine would not ask to update again
+            foreach (var file in aside)
+                TryFile(() => File.Move(file + ".old", file, overwrite: true));
             return false;
         }
+        // (the program, still running, and on Windows the engine when it is loaded: CleanUp, the next time)
+        foreach (var file in aside.Where(f => f != program))
+            TryFile(() => File.Delete(file + ".old"));
         Process.Start(new ProcessStartInfo(program) { UseShellExecute = false, WorkingDirectory = here });
         return true;
     }
 
-    /// <summary>At the start: the program an update replaced is deleted, and the downloaded package.</summary>
+    private static void TryFile(Action action)
+    {
+        try
+        {
+            action();
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+        }
+    }
+
+    /// <summary>
+    /// Windows: the updater of 0.9.2.1 and before, once a game was played, put the new program in place
+    /// but not the engine, which was loaded. The package it unpacked is still there: its engine is put in
+    /// now, when this program is the package's.
+    /// </summary>
+    private static void FinishUpdate(string unpacked)
+    {
+        if (!OperatingSystem.IsWindows() || Environment.ProcessPath is not { } program)
+            return;
+        string newProgram = Path.Combine(unpacked, Path.GetFileName(program)), newEngine = Path.Combine(unpacked, "openshiina_engine.dll"),
+            engine = Path.Combine(Path.GetDirectoryName(program)!, "openshiina_engine.dll");
+        if (File.Exists(newProgram) && File.Exists(newEngine) && File.Exists(engine)
+            && new FileInfo(newProgram).Length == new FileInfo(program).Length
+            && !File.ReadAllBytes(newEngine).AsSpan().SequenceEqual(File.ReadAllBytes(engine)))
+            PutFile(newEngine, engine, isProgram: false, []);
+    }
+
+    /// <summary>At the start: the program and the engine an update replaced are deleted, and the downloaded package.</summary>
     public static void CleanUp()
     {
         try
         {
             if (OperatingSystem.IsMacOS() && CurrentMacAppBundle() is { } bundle && Directory.Exists(bundle + ".old"))
                 Directory.Delete(bundle + ".old", recursive: true);
-            if (Environment.ProcessPath is { } program && File.Exists(program + ".old"))
-                File.Delete(program + ".old");
+            if (Environment.ProcessPath is { } program)
+                foreach (var name in new[] { Path.GetFileName(program), "openshiina_engine.dll" })
+                    File.Delete(Path.Combine(Path.GetDirectoryName(program)!, name + ".old"));
             string folder = Path.Combine(PlayerFolders.Root, "update");
+            FinishUpdate(Path.Combine(folder, "files"));
             if (Directory.Exists(folder))
                 Directory.Delete(folder, recursive: true);
         }
