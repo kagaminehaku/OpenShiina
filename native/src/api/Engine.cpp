@@ -199,6 +199,15 @@ public:
     // The input as the player's window messages gave it
     bool Keys[256] = {};
     int Buttons = 0;
+    // What went down since the last frame, held through the next one also when it was let go before
+    // it: the scripts ask for the state once a frame, and a quick click (a trackpad's tap) fits between two
+    bool NewKeys[256] = {};
+    int NewButtons = 0;
+    void ForgetNewInput()
+    {
+        std::fill(std::begin(NewKeys), std::end(NewKeys), false);
+        NewButtons = 0;
+    }
     int MouseX = 0, MouseY = 0;
     bool InFront = true;
     // The player's joystick (os_set "joystick"), none when it has none
@@ -321,8 +330,8 @@ public:
     IScnMusic* Music() override { return Test ? static_cast<IScnMusic*>(&m_testMusic) : &m_music; }
     void PauseSound(bool paused) override { m_mixer.Paused = paused; }
 
-    bool KeyDown(int key) override { return key >= 0 && key < 256 && Keys[key]; }
-    int MouseButtons() override { return Buttons; }
+    bool KeyDown(int key) override { return key >= 0 && key < 256 && (Keys[key] || NewKeys[key]); }
+    int MouseButtons() override { return Buttons | NewButtons; }
     bool Active() override { return InFront; }
     std::pair<int, int> MousePosition() override { return {MouseX, MouseY}; }
     std::optional<ScnJoystick> Joystick() override { return Pad; }
@@ -546,7 +555,9 @@ int32_t os_frame(os_engine* engine, uint32_t milliseconds)
     {
         engine->Host->Clock = milliseconds;
         engine->Started = true;
-        return vm.RunFrame() ? OS_RUNNING : OS_ENDED;
+        bool running = vm.RunFrame();
+        engine->Host->ForgetNewInput();
+        return running ? OS_RUNNING : OS_ENDED;
     }
     catch (const ScnException& e)
     {
@@ -579,6 +590,7 @@ int32_t os_message(os_engine* engine, uint32_t message, intptr_t wparam, intptr_
             return vm.CloseWindow() ? 1 : 0;
         case ScnMessage::ActivateApp:
             host.InFront = w != 0;
+            host.ForgetNewInput();
             vm.Notify(w != 0 ? ScnEvent::Activate : ScnEvent::Deactivate);
             return 1;
         case ScnMessage::SysKeyDown:
@@ -593,6 +605,8 @@ int32_t os_message(os_engine* engine, uint32_t message, intptr_t wparam, intptr_
         case ScnMessage::KeyUp:
         case 0x0105:    // WM_SYSKEYUP
             host.Keys[w & 0xFF] = message == ScnMessage::KeyDown || message == ScnMessage::SysKeyDown;
+            if (host.Keys[w & 0xFF])
+                host.NewKeys[w & 0xFF] = true;
             break;
         case 0x0200:    // WM_MOUSEMOVE
         case ScnMessage::LButtonDown:
@@ -602,6 +616,8 @@ int32_t os_message(os_engine* engine, uint32_t message, intptr_t wparam, intptr_
         case ScnMessage::RButtonUp:
         case ScnMessage::MButtonDown:
         case ScnMessage::MButtonUp:
+        {
+            int before = host.Buttons;
             host.MouseX = int16_t(l & 0xFFFF);
             host.MouseY = int16_t(l >> 16);
             if (message == ScnMessage::LButtonDown || message == ScnMessage::LButtonDoubleClick)
@@ -616,7 +632,9 @@ int32_t os_message(os_engine* engine, uint32_t message, intptr_t wparam, intptr_
                 host.Buttons &= ~2;
             else if (message == ScnMessage::MButtonUp)
                 host.Buttons &= ~4;
+            host.NewButtons |= host.Buttons & ~before;
             break;
+        }
         default:
             break;
         }

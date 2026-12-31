@@ -19,6 +19,8 @@ What changed in each release of OpenShiina, the newest first. The downloads are 
 - **macOS: the menu bar has the program's name**: it said "Avalonia Application", with an "About
   Avalonia" (OpenShiina Tools too).
 - **macOS: the settings' headings keep their marks**: in Vietnamese, "NGÔN NGỮ" showed as "NGON NGƯ".
+- **Quick clicks and key presses are no longer missed**: one let go within a frame (1/60 s), as a
+  trackpad's tap can be, did nothing on the games' buttons.
 - **Linux: updating after a game was played no longer crashes**: the update wrote over the engine
   library the running program still had loaded, and it ended with a segmentation fault as it quit.
 - **Linux packages**: `install.sh` gives the menu entries their icons, and the `.deb` names the C++
