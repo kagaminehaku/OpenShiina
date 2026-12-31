@@ -213,6 +213,22 @@ public static class AppUpdater
         return process.ExitCode == 0;
     }
 
+    /// <summary>
+    /// Puts a new file in the program's folder. Not on Windows: written beside the one there, then
+    /// renamed over it. File.Copy writes into the old file itself, and the C++ engine's library stays
+    /// mapped once a game was played: its code changed under the running program, which crashed as it quit.
+    /// </summary>
+    private static void PutFile(string from, string to)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            File.Copy(from, to, overwrite: true);
+            return;
+        }
+        File.Copy(from, to + ".new", overwrite: true);
+        File.Move(to + ".new", to, overwrite: true);
+    }
+
     /// <summary>The desktop: the package's files in place of the running program's, the new program started.</summary>
     private static bool ReplaceProgram(string package, string unpacked)
     {
@@ -247,7 +263,7 @@ public static class AppUpdater
         try
         {
             foreach (var file in Directory.EnumerateFiles(source))
-                File.Copy(file, Path.Combine(here, Path.GetFileName(file)), overwrite: true);
+                PutFile(file, Path.Combine(here, Path.GetFileName(file)));
             if (!OperatingSystem.IsWindows())
                 File.SetUnixFileMode(program, File.GetUnixFileMode(old));
         }
