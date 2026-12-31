@@ -28,6 +28,7 @@ public sealed class ToolsApplication : Application
 
     public override void Initialize()
     {
+        OpenShiina.App.OpenShiinaApplication.NameMenu(this, "OpenShiina Tools");
         // The player's theme (its settings), so that both look alike; the games played from the
         // translation tab in its language, as in the player
         var settings = OpenShiina.Game.PlayerSettings.Load();

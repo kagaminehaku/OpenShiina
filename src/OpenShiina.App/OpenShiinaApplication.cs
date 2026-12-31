@@ -21,6 +21,17 @@ public sealed class OpenShiinaApplication : Application
     }
 
     /// <summary>
+    /// The program's name in the Mac's menu bar ("Hide OpenShiina"; "Avalonia Application" without it),
+    /// and a menu of its own there, so that Avalonia does not add its "About Avalonia".
+    /// </summary>
+    public static void NameMenu(Application application, string name)
+    {
+        application.Name = name;
+        if (OperatingSystem.IsMacOS())
+            NativeMenu.SetMenu(application, new NativeMenu());
+    }
+
+    /// <summary>
     /// A desktop window around a game view: its title, full screen and size follow the game, and
     /// its X asks the game first (OpenShiina Tools plays its games in such a window too).
     /// </summary>
@@ -71,6 +82,7 @@ public sealed class OpenShiinaApplication : Application
     public override void Initialize()
     {
         Game.StartupLog.Mark("Avalonia: the application initialises");
+        NameMenu(this, "OpenShiina");
         Game.StartupLog.Mark("Avalonia: the theme loads");
         // Fluent's controls in the colours of the theme the settings name (PlayerTheme.cs), the
         // screens in their language (Localization/Languages.cs)
