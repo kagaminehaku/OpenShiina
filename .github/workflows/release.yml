@@ -77,7 +77,7 @@ jobs:
       # refuses Android ("Target OS 'android' is not supported"): build with the .NET 10 SDK.
       - name: .NET 10 SDK
         run: dotnet new globaljson --sdk-version 10.0.100 --roll-forward latestFeature --force
-      # The C++ engine's library (openshiina_engine.dll, docs/hybrid.md): MinGW UCRT64 for x64 and
+      # The C++ engine's library (openshiina_engine.dll, native/README.md): MinGW UCRT64 for x64 and
       # llvm-mingw for ARM64, linked statically; each player zip holds its own beside the .exe
       # (OpenShiina.Native takes them from native/build-mingw and native/build-mingw-arm64).
       - uses: msys2/setup-msys2@v2

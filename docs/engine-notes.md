@@ -14,7 +14,8 @@ games' data or the engine code; everything else is an inference and says so.
 These notes were written with the C# engine, which the players ran until 0.9.1.2 and which is
 kept on the branch `legacy-csharp-engine`: the files they name (`ScnVm.Text.cs`, ScnBoot's
 switches, `OPENSHIINA_X86JIT`...) are that engine's. The C++ core (`native/src/scripting`) has
-the same files as `.cpp`, each naming the C# one it was written from.
+the same files as `.cpp`, each naming the C# one it was written from. What the C++ core and its
+players are made of: [native/README.md](../native/README.md).
 
 ## 1. Archives
 
@@ -547,6 +548,13 @@ screens. It was removed on 2026-10-07 once the SCN interpreter played Oreimo Plu
 in the git history. What it found about the engine is in sections 3, 8 and 9.
 
 ## 7. Tools
+
+Of the commands below, `opscan`, `arccheck`, `datefind`, `files` and `extract` are in today's
+`tools/ScnTools`. The others (`dis`, `opcheck`, `routines`, `routine`, `routinecheck`,
+`routinebench`), ScnBoot, the logs and variables under "Finding problems", ShaderBuild and the C# GPU
+mode are the C# engine's, on the branch `legacy-csharp-engine`. The C++ core's own tools
+are in [native/README.md](../native/README.md#tools), the variables players read today in
+[player.md](player.md#environment-variables).
 
 ```
 dotnet run --project tools/ScnTools -- opscan oreimoplus <OREIMOPLUS_dump_SCY.exe> ops.tsv

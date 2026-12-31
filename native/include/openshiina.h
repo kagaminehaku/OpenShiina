@@ -5,7 +5,7 @@
  * Threads: every call on one engine from one thread at a time (the player's game thread), except
  * os_mix, made from the player's sound thread. Several engines may live side by side.
  * Text: UTF-8 everywhere. Nothing thrown crosses the boundary: errors are return values and
- * os_report(engine, "error"). docs/hybrid.md has the plan this is step 1 of. */
+ * os_report(engine, "error"). native/README.md says what is on each side. */
 #ifndef OPENSHIINA_H
 #define OPENSHIINA_H
 

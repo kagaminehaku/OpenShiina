@@ -17,10 +17,11 @@ The pictures on this page show **Maki Fes!** (GRAND†CROSS, 2014).
 
 ## Getting started
 
-1. Download `OpenShiinaTools-<version>-windows-x64.zip` (or `-linux-x64.tar.gz`) from the
+1. Download `OpenShiinaTools-<version>-windows-x64.zip` (or `-windows-arm64.zip`,
+   `-macos-arm64.tar.gz`, `-macos-x64.tar.gz`, `-linux-x64.tar.gz`, `-linux-x64.deb`) from the
    [Releases](https://github.com/kagaminehaku/OpenShiina/releases) page and extract it. Nothing
    has to be installed.
-2. Run `OpenShiinaTools.exe` (Linux: `OpenShiinaTools`).
+2. Run `OpenShiinaTools.exe` (macOS: `OpenShiinaTools.app`; Linux: `OpenShiinaTools`).
 
 The window has two tabs: **Archives** and **Translation**. It uses the player's colours, the
 theme chosen in OpenShiina's Settings → Appearance.

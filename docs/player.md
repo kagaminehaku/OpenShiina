@@ -48,7 +48,7 @@ game plays the new one the next time it starts. Only the files that changed are 
 checked against GitHub's own hash of it.
 
 When a newer release of OpenShiina is out, the player says so once a run, with what changed:
-**Update** downloads it and, on Windows and Linux, puts the new program in place of this one and
+**Update** downloads it and, on Windows, macOS and Linux, puts the new program in place of this one and
 starts it (when the player's folder cannot be written in, the release's page opens instead); on
 Android the system's installer takes it (Android asks once to allow installing from OpenShiina).
 **Later** asks again the next time, **Skip this version** does not ask about it again.
@@ -99,7 +99,11 @@ The home screen's Settings button opens their page. They are saved in `settings.
   - Scaling: sharp (whole game pixels as far as they fit and the rest smooth, so text and lines
     stay even at any size), whole numbers only (black around), smooth, nearest; or, on the GPU
     that draws the window, the upscalers FSR 1 (its sharpening from none to 10) and Anime4K, the
-    heaviest.
+    heaviest. FSR 1 sharpened is the default.
+  - The GPU mode (Vulkan; Windows and Linux, off by default): the zooms a graphics card does faster
+    than the processor are done on it, an integrated one first. The pictures are the same to the byte.
+    Without a Vulkan driver nothing changes; `engine.log` in the game's save folder says which card
+    was taken, or why none. Not on phones and Macs yet.
   - The frame rate: the game's own pace (up to 60 frames a second, the window drawing only new
     pictures, as the original keeps it), or every refresh of the screen (smoother on a fast
     screen, but the scripts run as often: four times as much processor on a 240 Hz one).
@@ -115,12 +119,14 @@ The home screen's Settings button opens their page. They are saved in `settings.
 
 ## Saves
 
-Saves and settings are kept in `%AppData%\OpenShiina` (Linux: `~/.config/OpenShiina`; Android:
+Saves and settings are kept in `%AppData%\OpenShiina` (macOS:
+`~/Library/Application Support/OpenShiina`; Linux: `~/.config/OpenShiina`; Android:
 `OpenShiina` on the device's storage once the player may read the device's files, where any file
 manager and a computer over USB see them, and which uninstalling the app leaves; before that
 `Android/data/com.kagaminehaku.openshiina/files`, whose files are copied to `OpenShiina` once).
 Each game's saves are in a folder of their own (the card's **…** opens it, in Files on Android);
-`crash.log`, `stall.log` and `perf.log` are written there too.
+`crash.log` (a script error that stopped the game), `engine.log` (what the engine passed over, the
+GPU taken) and `perf.log` (when the setting is on) are written there too.
 
 On Android the saves go into Android's backup (Google's cloud, a new phone) and come back when the
 app is installed again; the game library and the logs do not. Android keeps 25 MB of an app (a
@@ -133,14 +139,16 @@ games from the device's storage.
 ## Environment variables
 
 The settings' variables win over the settings, for tests: `OPENSHIINA_JOYPAD=0` / `=ini`,
-`OPENSHIINA_PERF=0` (no frame rate) / `=log` (also `perf.log`).
+`OPENSHIINA_PERF=0` (no frame rate) / `=log` (also `perf.log`), `OPENSHIINA_GPU=0` / `=1` (the GPU
+mode off / on).
 
 Only as variables:
 
 | Variable | What it does |
 |---|---|
-| `OPENSHIINA_PAINT=surface` | shows the display surface every frame |
 | `OPENSHIINA_THREADS=<n>` | the most pieces a pixel routine is cut into, and the most threads for a movie picture's slices; 1 runs them all on the interpreter's thread |
-| `OPENSHIINA_DATA=<folder>` | the player's data instead of %AppData%\OpenShiina |
+| `OPENSHIINA_SIMD=plain` / `sse2` / `neon` / `avx2` | the best vector instructions the pixel routines may use (tests) |
+| `OPENSHIINA_VERIFY_VECTORS=1` | does every vector row again the plain way and tells a difference (slow, tests) |
+| `OPENSHIINA_DATA=<folder>` | the player's data instead of the folder above |
 | `OPENSHIINA_WAYLAND=1` | Avalonia's own Wayland backend on Linux |
 | `OPENSHIINA_TOUCH=1` | the desktop player laid out as on a phone or tablet |

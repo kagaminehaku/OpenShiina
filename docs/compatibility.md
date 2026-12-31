@@ -18,12 +18,16 @@ Every game whose archives OpenShiina can open: the eleven GRAND†CROSS "Plus" g
 with, and the other ShiinaRio games of GARbro-Mod's scheme database. Their archives open, every
 WARC version (1.0 to 1.7; 1.0 and 1.1 need no keys); whether a game plays depends on its engine
 version. The interpreter runs engine versions 2.02 to 2.20, 2.30, 2.31 and 2.33 to 2.50; see [engine-notes.md](engine-notes.md), section 1 ("The schemes", "WARC versions") and section 10.
-Try a game with `ScnTools opcheck <game folder>` first: the opcodes and DLL functions of all its
-scripts the player does not run yet (none in the 164 games, 169 releases, that play through, but for Hitozuma
+The opcodes and DLL functions of every game's scripts were listed with the C# engine's `ScnTools
+opcheck` (branch `legacy-csharp-engine`): none the player does not run is left in the 164 games, 169 releases, that play through, but for Hitozuma
 Gui's, Tanetsuke Mura's and Boku Igai's `FE10`, the latter's `FDF2` and Chikan Circle's `FE2E` and `FE2F`, in branches never
-taken; all of them play through, as the table above has them). Then ScnBoot
-(`tests/OpenShiina.ScnBoot`): it plays the game without a screen and says where it stops; and
-`tests/sweep.ps1` runs every scenario of it through ([Sweeping](#sweeping)).
+taken; all of them play through, as the table below has them. To try a game, `scnboot` (`native/tools/scnboot`)
+plays it without a screen and says where it stops, and `tests/sweep.ps1` runs every scenario of it
+through ([Sweeping](#sweeping)); [adding-a-game.md](adding-a-game.md) has all the steps.
+
+The notes below name the tools a game was checked with at the time. ScnBoot, `opcheck`,
+`routinecheck` and `SCNBOOT_VERIFY_NATIVE` are the C# engine's, on that branch, and a "C# version" of
+a routine has since been written again in C++.
 
 - **Release**: the game's first release, or the release the scheme is for (a compilation, a
   "The Motion" edition, a trial, an English version).
@@ -250,9 +254,11 @@ ShiinaRio's. Playing it would take a small player of its own (todo.md).
 
 | Platform | Player | Status | Checked |
 |---|---|---|---|
-| Windows 10 / 11 | Avalonia (`OpenShiina.Desktop`; the WPF player of 0.2.0 and before is on the branch `legacy-wpf`) | ✅ The games above | 2026-10-15 |
+| Windows 10 / 11 (x64) | Avalonia (`OpenShiina.Desktop`; the WPF player of 0.2.0 and before is on the branch `legacy-wpf`) | ✅ The games above | 2026-10-15 |
+| Windows on ARM | Avalonia (`OpenShiina.Desktop`) | ⚪ Released; no game run recorded here | |
 | Android | Avalonia (`OpenShiina.Android`), Release built with LLVM | 🟢 Plays | 2026-10-08 |
-| Linux, macOS | Avalonia (`OpenShiina.Desktop`) | ⚪ Builds; no game run recorded here | |
+| Linux, macOS | Avalonia (`OpenShiina.Desktop`) | ⚪ Released; no game run recorded here | |
+| Nintendo Switch | homebrew (`native/player`) | 🟢 Plays: a few games tried ([switch.md](switch.md)) | |
 | iOS | not written yet | ⚪ Planned | |
 
 **Windows** The games were played and checked on Windows 10 (6 cores, RTX 2070, a 240 Hz
@@ -1282,7 +1288,7 @@ game's state changes:
 1. In the **Games** table, set its **Status** to the row of the legend that fits and **Checked**
    to the date (YYYY-MM-DD); once it was run, its **ShiinaRio** column is the engine version
    START.SCN checks.
-2. Under **Notes**, say what was checked and how (played, skipped with Ctrl, ScnBoot, swept),
+2. Under **Notes**, say what was checked and how (played, skipped with Ctrl, scnboot, swept),
    what was added for it, and what is known not to work.
 3. When a platform was tried (a phone, Linux, macOS), add or update its row under **Platforms**
    with the device and what ran.
@@ -1290,5 +1296,5 @@ game's state changes:
    releases where a game has more than one, as Libra's English one) and add it to the table
    under **Sweeping**; the commit message can name the game.
 
-To see which opcodes a game's scripts use that OpenShiina does not run yet, boot it in ScnBoot
-(`tests/OpenShiina.ScnBoot`): it stops at the first one and prints it.
+To see an opcode a game's scripts use that OpenShiina does not run yet, run it in `scnboot`
+(`native/tools/scnboot`): it stops at the first one and prints it.

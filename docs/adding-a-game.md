@@ -1,6 +1,6 @@
 # Adding a game
 
-How a ShiinaRio game OpenShiina has not played yet is tried, fixed and recorded. The 101 releases
+How a ShiinaRio game OpenShiina has not played yet is tried, fixed and recorded. The 169 releases
 that play went through these steps; most of what goes wrong with a new one is in the table of
 symptoms below, with what fixed it before.
 
@@ -34,9 +34,8 @@ The C# engine the players ran before, with the tools that ran it (ScnBoot, `ScnT
 ## 1. The game
 
 The engine version is in RIO.INI's first line (`[椎名里緒 v2.50]`; builds older than 2.4x name
-the .INI after the .exe: Ao no Juuai's aoj.INI). The player picks the opcode table by it (2.31,
-2.33, 2.34, 2.37, 2.44, 2.47, 2.49 and 2.50 are known; 2.36, 2.45 and 2.46 run with 2.47's; others need a
-table: todo.md).
+the .INI after the .exe: Ao no Juuai's aoj.INI). The player picks the opcode table by it (`src/OpenShiina.Core/Data/ScnOps`: 2.02 to 2.50, the versions seen; one without a table of its own
+takes a near one's, chosen in `ScnOpcodes.cpp`).
 
 Never run a game's executable that is not what its maker shipped (a repacked or "fixed" .exe
 can carry anything: Iyashinbo The Motion's was flagged). The archives and the scripts are all the
@@ -136,20 +135,20 @@ a run that finished another (`SCNBOOT_SAVES`).
 
 - **Stopped**: the scenario's log (`logs\<scenario>.txt`) says where; a missing file the scripts
   ask for (`0158`) may be one read from the wrong archive (step 2).
-- **Stuck / no summary**: SCNBOOT_STALL_REPORT in the log says which instructions ran; a loop
-  that runs on and on over a table often means memory written over (below). A game standing at
-  a screen of its own (SCNBOOT_HOT shows its loop over buttons, no file read) was opened by a
+- **Stuck / no summary**: a loop that runs on and on over a table often means memory written over
+  (below); `scnrun <Data folder> <game folder> <frames> <from:to>` lists every instruction run in
+  those frames (from the game's start only). A game standing at a screen of its own (`SCNBOOT_FILES=1`
+  shows no file read) was opened by a
   click of the sweep's grid, or waits for a choice no place of the grid hits: sweep.ps1 runs a
   stuck scenario again with other clicks (`SCNBOOT_SWEEP_CLICKS=safe`, then `center`); when
   that is not enough, try one point at a time (`SCNBOOT_SWEEP_CLICKS=x,y`) to find the button
   and where the choices are (Doushite Daite Kurenai no!?: a button at the grid's lower right,
-  choices at 30-45% of the height). `SCNBOOT_SWEEP_CLICKS=auto` finds the buttons itself when
-  nothing new comes for 900 frames: the sprites `04C7` tells apart (the largest first) and the
-  boxes of the places the scripts compare the mouse with; its `[auto]` lines say what it tried
-  (Miko Dashi's character choices, three menus deep). Then run only the scenarios left stuck:
+  choices at 30-45% of the height). The C# engine's ScnBoot also had `auto`,
+  which found the buttons itself (Miko Dashi's character choices, three menus deep): scnboot does not.
+  Then run only the scenarios left stuck:
   `sweep.ps1 -Again <summary.tsv>` (or `-Only name,name`), not the whole game again.
-- **Slow frames** (the slowest are listed): a routine on the x86 interpreter (step 4), or a
-  file read again and again.
+- **Slow frames** (the slowest are listed; `SCNBOOT_PROFILE=1` says which routines and opcodes took
+  the time): most often a file read again and again.
 - **Lines under 90%**: choices' other branches, or messages of several lines shown together
   (the line counts are of the scenario's lines).
 
@@ -186,6 +185,6 @@ a C++ routine others use), sweep the games it touches again before committing.
 | Frames of seconds, or "needs the x86 interpreter" | an x86 routine without a native version (a new build of a known one); the C# engine ran it on its x86 interpreter | Chuuni Hime, Chiccha na Hanayome, Sorcery Jokers |
 | 1 frame a second in the menus | SSE2 routines on the C# engine's x86 interpreter | the Bitch games |
 | Out of the scripts' memory | the heap's size; for an .exe that is large address aware, whether the flag is read (engine-notes.md, "Heap") | Bitch Gakuen, Kyuuketsuki no Libra; Nukitashi 2 (its high heap) |
-| Every scenario of the sweep stuck with no line shown | "Play from here" did not find the new game in TOPMENU.SCN (ScnVm.Warp.cs) | Boku Igai no Otoko o Shiranai Kanojo |
+| Every scenario of the sweep stuck with no line shown | "Play from here" did not find the new game in TOPMENU.SCN (ScnVm.Warp.cpp) | Boku Igai no Otoko o Shiranai Kanojo |
 | The archives open with another game's scheme, files not whole | GameMap lacks the .exe and the archives' names hold another game's | Nukitashi 2 |
 | "Unknown opcode 5059" at the start, the files of some archives not whole, those of others whole | archives a fan translation packed again, with the entries' signature as it is (engine-notes.md, "Packed again") | Iyashinbo The Motion (English) |

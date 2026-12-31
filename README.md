@@ -23,7 +23,7 @@
 </p>
 
 - **Cross-platform:** Windows (x64, ARM64), macOS (Apple Silicon, Intel), Linux, Android, and [Nintendo Switch](docs/switch.md) — powered by a shared C++ engine core (`native/`).
-- **Original behaviour:** executes the games' own SCN bytecode and embedded x86 routines, keeping original menus, effects, saves, and settings.
+- **Original behaviour:** executes the games' own SCN bytecode, with the x86 routines embedded in it as C++ versions that give the same bytes, keeping original menus, effects, saves, and settings.
 - **Broad compatibility:** **164 games (169 releases)** play through across engine versions **2.02–2.50** ([full list](docs/compatibility.md)).
 - **Non-destructive translations:** picks up [shared translations](shared-translations) (92 titles in Vietnamese, 86 in English) and a game's own `translation/` folder, without modifying game files. Chinese releases and translations in Big5 or GBK are read as they are.
 
@@ -55,7 +55,7 @@ Download prebuilt packages for all platforms (including Android `.apk` and Switc
 | Platform | Saves & Settings | Notes |
 |---|---|---|
 | **Windows** | `%AppData%\OpenShiina` | Keyboard, mouse, game controllers |
-| **macOS** | `~/Library/Application Support/OpenShiina` | Bundles MoltenVK; first manual download may need *Privacy & Security → Open Anyway* |
+| **macOS** | `~/Library/Application Support/OpenShiina` | The first manual download may need *Privacy & Security → Open Anyway*; no GPU mode yet |
 | **Linux** | `~/.config/OpenShiina` | Install a Japanese font (`fonts-noto-cjk` or `fonts-ipafont`) |
 | **Android** | App storage (backed up with phone) | Tap to click, two-finger scroll for wheel/backlog, side action bar |
 | **Switch** | `sdmc:/OpenShiina` | Homebrew `.nro` / `.nsp` — see [docs/switch.md](docs/switch.md) |
@@ -135,7 +135,7 @@ Pushing a `v*` tag triggers [`.github/workflows/release.yml`](.github/workflows/
 | [docs/switch.md](docs/switch.md) | Nintendo Switch homebrew build and usage |
 | [docs/engine-notes.md](docs/engine-notes.md) | ShiinaRio archives, formats, SCN bytecode, and screen specs |
 | [docs/adding-a-game.md](docs/adding-a-game.md) | Adding and verifying support for a new game |
-| [docs/hybrid.md](docs/hybrid.md) | Shared C++ core architecture and migration plan |
+| [native/README.md](native/README.md) | The C++ engine core: its parts, its C API, building and checking it |
 | [docs/todo.md](docs/todo.md) | Planned features and open work |
 
 <details>
@@ -144,13 +144,13 @@ Pushing a `v*` tag triggers [`.github/workflows/release.yml`](.github/workflows/
 - `tools/ScnTools` — archive checks (`arccheck`, `datefind`, `files` / `extract`), opcode tables (`opscan`) and shared translations (`fingerprint`).
 - `tools/LogoGen` — regenerates SVGs, PNGs, `.ico`, `.icns`, and Android icons (`dotnet run --project tools/LogoGen`).
 - `tools/SchemeImport` — imports ShiinaRio schemes from GARbro `Formats.dat` into `Formats.Json`.
-- `native/tools` — the C++ core's checks: `scnboot` (headless scenario runner), `routinecheck`, `ellipsecheck`, `arcdump`; `tests/sweep.ps1` / `tests/newgame.ps1` run full-game sweeps with `scnboot`.
+- `native/tools` — the C++ core's checks: `scnboot` (headless scenario runner), `kernelcheck`, `arcdump` and others ([native/README.md](native/README.md#tools)); `tests/sweep.ps1` / `tests/newgame.ps1` run full-game sweeps with `scnboot`.
 
 </details>
 
 ## Credits & License
 
-OpenShiina builds on [GARbro](https://github.com/morkt/GARbro) / GARbro-Mod (archive formats & schemes), [FFmpeg](https://ffmpeg.org) (WMV3/WMA decoders), [WPF](https://github.com/dotnet/wpf) (`bezier.cpp`), [FidelityFX FSR](https://github.com/GPUOpen-Effects/FidelityFX-FSR), [Anime4K](https://github.com/bloc97/Anime4K), [Avalonia](https://avaloniaui.net), [SkiaSharp](https://github.com/mono/SkiaSharp), [SDL3](https://libsdl.org) ([SDL3-CS](https://github.com/ppy/SDL3-CS)), [MoltenVK](https://github.com/KhronosGroup/MoltenVK), [NLayer](https://github.com/naudio/NLayer), and [Cinzel](https://github.com/NDISCOVER/Cinzel) / [Playfair Display](https://github.com/clauseggers/Playfair-Display). Full attributions and licenses are in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+OpenShiina builds on [GARbro](https://github.com/morkt/GARbro) / GARbro-Mod (archive formats & schemes), [FFmpeg](https://ffmpeg.org) (WMV3/WMA decoders), [WPF](https://github.com/dotnet/wpf) (`bezier.cpp`), [FidelityFX FSR](https://github.com/GPUOpen-Effects/FidelityFX-FSR), [Anime4K](https://github.com/bloc97/Anime4K), [Avalonia](https://avaloniaui.net), [SkiaSharp](https://github.com/mono/SkiaSharp), [SDL3](https://libsdl.org) ([SDL3-CS](https://github.com/ppy/SDL3-CS)), [NAudio](https://github.com/naudio/NAudio) / [NVorbis](https://github.com/NVorbis/NVorbis), [stb_vorbis](https://github.com/nothings/stb), [minimp3](https://github.com/lieff/minimp3), [miniz](https://github.com/richgel999/miniz), and [Cinzel](https://github.com/NDISCOVER/Cinzel) / [Playfair Display](https://github.com/clauseggers/Playfair-Display). Full attributions and licenses are in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
 
 Copyright (C) 2026 kagaminehaku. Licensed under the **GNU General Public License v3.0 or later** ([LICENSE](LICENSE)); versions up to 0.6.0 remain under the MIT License.
 

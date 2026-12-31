@@ -1,9 +1,10 @@
-# OpenShiina native: the player's core in C++ for the Nintendo Switch (homebrew, libnx). The C#
-# player stays the one for PC and Android; the PC build here is to compare with it.
+# OpenShiina native: the engine core in C++ under every player (README.md): the library
+# openshiina_engine for the Avalonia players, the Nintendo Switch player (homebrew, libnx), the tools.
 #
-#   PC (to compare with the C# player):   cmake -S native -B native/build -G Ninja && cmake --build native/build
+#   Linux, macOS:                         cmake -S native -B native/build-linux -G Ninja (build-macos)
+#   Windows (the engine library):         MinGW UCRT64 (MSYS2), -B native/build-mingw -DCMAKE_SYSTEM_NAME=Windows
+#   Windows (the tools, Visual Studio):   native/build-pc.cmd
 #   Switch:                               native/build-switch.sh (devkitPro's Switch.cmake toolchain)
-#   Windows (the engine library):         MinGW UCRT64 (MSYS2), cmake -G Ninja -DCMAKE_CXX_COMPILER=g++
 cmake_minimum_required(VERSION 3.20)
 project(OpenShiinaNative C CXX)
 
@@ -301,7 +302,7 @@ if(NINTENDO_SWITCH)
     nx_generate_nacp(player.nacp NAME "OpenShiina" AUTHOR "kagaminehaku" VERSION "${OPENSHIINA_NACP_VERSION}")
     nx_create_nro(player NACP player.nacp ICON "${CMAKE_CURRENT_SOURCE_DIR}/player/icon.jpg" ROMFS "${PLAYER_ROMFS}" OUTPUT OpenShiina.nro)
 else()
-    # The engine as a library for the players in other languages (include/openshiina.h, docs/hybrid.md):
+    # The engine as a library for the players in other languages (include/openshiina.h, README.md):
     # one file with the C++ and C runtimes in it, only the os_ functions exported
     # The GPU mode on Vulkan (platform/VulkanAccelerator: vulkan-1 / libvulkan opened at run time, so
     # nothing to link) when the Vulkan headers are there: the compute shaders of player/vulkan, their
@@ -405,7 +406,7 @@ else()
     # gaijicheck: the translation code on test data, as the C# player's makes it
     add_executable(gaijicheck tools/gaijicheck/main.cpp)
     target_link_libraries(gaijicheck PRIVATE openshiina_core)
-    # scnboot: the C# test runner ScnBoot on the C++ core, its switches and output (tests/sweep.ps1 -Engine cpp)
+    # scnboot: the C# test runner ScnBoot on the C++ core, its switches and output (tests/sweep.ps1)
     add_executable(scnboot tools/scnboot/main.cpp)
     target_include_directories(scnboot SYSTEM PRIVATE third_party)
     target_link_libraries(scnboot PRIVATE openshiina_core openshiina_audio audio_codecs)

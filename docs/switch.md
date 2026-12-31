@@ -1,11 +1,12 @@
 # OpenShiina on the Nintendo Switch
 
-OpenShiina for the Switch is homebrew: the same engine as the PC and Android players, written
-again in C++ (the `native/` folder), drawing with deko3d. It comes two ways:
+OpenShiina for the Switch is homebrew: the same C++ engine as the PC and Android players (the
+`native/` folder), drawing with deko3d. It comes two ways:
 `OpenShiina-<version>-switch.nsp`, installed once as a title of its own on the HOME menu, and
-`OpenShiina-<version>-switch.nro`, started from the Homebrew Menu. It is
-new: Azu Plus and Bitch Gakuen ga Seijun na Hazu ga Nai!!? were played on a Switch Lite; the other
-games run the same way on PC but were not tried on the console yet.
+`OpenShiina-<version>-switch.nro`, started from the Homebrew Menu. Azu
+Plus and Bitch Gakuen ga Seijun na Hazu ga Nai!!? were played on a Switch Lite, and scenes of
+others; most games were only run on PC. The heaviest scenes are slow on the console (Sorcery
+Jokers' first ones: 4-12 frames a second).
 
 ## What you need
 
@@ -48,10 +49,23 @@ There − does nothing in the list of games (there is no Homebrew Menu to go bac
 
 OpenShiina shows the games of `OpenShiina/Games` to pick from, each with its name and its icon
 (games copied to the console's own storage, DBI's "Nand USER", in `OpenShiina/Games` there, are
-listed too). A plays the chosen one, X opens the settings (how the picture is scaled: Sharp, Whole
-numbers, Smooth, Nearest or FSR 1, FSR 1 until another is chosen, and FSR's sharpness; the theme: as the console's own, dark or
-light), Y looks at the game folders again, − goes
+listed too). A plays the chosen one, X opens the settings (below), Y looks at the game folders again, − goes
 back to hbmenu, + quits.
+
+The settings, kept in `OpenShiina/settings.json` on the card:
+
+- **Scaling**: Sharp, Whole numbers only, Smooth, Nearest or FSR 1 (the default), and **FSR
+  sharpness**, 1 to 10.
+- **File cache**: the memory kept for a game's decoded files, from the next game started (256 MB by
+  default).
+- **Show the frame rate**, over the game's corner.
+- **Fast zoom** (on by default): zooms on the GPU in fewer steps, faster and very slightly different
+  from the PC's.
+- **Sprites on the GPU** (off by default): the same picture, less work for the processor.
+- **Theme**: as the console's own, dark or light.
+
+The shared translations are not offered on the console yet; a `translation` folder in the game's own
+folder is used.
 
 ## Playing
 

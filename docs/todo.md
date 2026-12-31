@@ -32,10 +32,21 @@ is mostly for slow phones, and should follow what their perf.log shows.
   (`ScnVm::m_handlers` is already a flat array); pixel routines, `memcpy` and zlib take the rest.
   Nothing worth reworking unless a scene is bound by it.
 
-## One engine: the C++ core under every player
+## The C++ engine
 
-The plan, its steps and what each part of the C# engine still lacks in C++: [hybrid.md](hybrid.md)
-(the C# engine kept on the branch `legacy-csharp-engine`).
+What the C# engine had and the C++ core ([native/README.md](../native/README.md)) does not:
+
+- [ ] **An x86 interpreter** (X86Cpu, X86Cpu.Sse: about 1,100 lines of C# on the branch
+  `legacy-csharp-engine`): for a game with an embedded routine no game seen yet has, which stops it
+  now, and for checking a C++ version against its x86 code (`SCNBOOT_VERIFY_NATIVE`, `routinecheck`
+  on random input). No game of the library needs it to play.
+- [ ] **Finding what a game needs, before running it**: `ScnTools opcheck`, `dis` and `routines`
+  went with the C# engine; scnboot stops at the first opcode or routine missing instead.
+- [ ] **Diagnostics**: `stall.log` (where a frame that runs over 5 s is), the crash report's modules
+  and last routine calls (`crash.log` has the error's text only), a trace of the drawing, the heap's
+  report; scnboot's `auto` clicks for a sweep's stuck scenarios.
+- [ ] **OpenShiina Tools' own formats** (WarcPacker, S25Encoder, PngEncoder, MediaConverter) are
+  still C#; each moves when it is next worked on.
 
 ## Translations
 
@@ -66,8 +77,8 @@ The plan, its steps and what each part of the C# engine still lacks in C++: [hyb
   compatibility.md's notes "SCN modules"): their lines are Shift-JIS strings in the modules' code
   (Reika's SCA01.SCN: `"「……くん」_r"`), which the player already replaces when a whole one is in
   `strings.tsv`; the Translation tab lists the lines of scenario TXT only. It should read each
-  module's strings (as `ScnTools dis` finds them: the operands of the text calls, with their
-  codes such as `_r`) into the tables, a module as a "scenario", and play a module from its
+  module's strings (the operands of the text calls, with their codes such as `_r`; `ScnTools dis`
+  of the branch `legacy-csharp-engine` finds them) into the tables, a module as a "scenario", and play a module from its
   first line as Play from here does a scenario (SCNBOOT_MODULE's swap). Texts built at run time
   (names put in) still cannot be matched whole.
 - [ ] **Fonts of one's own** (asked by players):
@@ -80,28 +91,17 @@ The plan, its steps and what each part of the C# engine still lacks in C++: [hyb
     layouts and a wider one can overlap: say so where it is chosen.
 - [ ] In OpenShiina Tools: list the texts the scripts write themselves (the Shift-JIS strings
   passed to 0083 / 0084 / 00A0); a whole game translated (are 2,820 letter codes enough?);
-  Enter to the next line; machine translation of the empty lines (the user's own key).
+  machine translation of the empty lines (the user's own key).
 
 ## Other ShiinaRio games
 
 `Formats.Json` has the keys of 164 games; 169 releases play through (compatibility.md). For a new one:
-`ScnTools opcheck`, then `tests/sweep.ps1`.
+`tests/newgame.ps1` ([adding-a-game.md](adding-a-game.md)).
 
 - [ ] **Keys for the 2 games without them** (Delicious Way, Mahou no Shippo na Dai Ni wa;
   compatibility.md, "No keys yet"), once their files are found. From Niflheim's WARC_unpack.c:
   the DecodeBin (0x2000 bytes) is read by the code near the constant 0x40000000; v2.50's Extra
   picture is unpacked at run time (follow `push 202` through GetProcAddress).
-- [x] **Routines still without C#** (2026-11-30): every game of the library scanned (`ScnTools
-  routines`), none left without one. Added,
-  each checked against its x86 code (`routinecheck` on random cases, EDEN IV's rule wipe in play
-  too): Love Revo's red line (GRAPH.SCN 05314, its scan had hung on the disassembler's
-  quadratic overlap test); the rule wipe of EDEN IV 053B8 (EDEN V, FINAL, both Mahou no Shippo na); the thumbnails of
-  Stellula Eques 2E006, Tsui☆Teru 2CB9A, Toriko no Chigiri 77D0F, both Majikan, Megane Choukyou
-  70C7F, Baby BE 1BF35 and ID 21674; the blocks of Stellula Eques 2E373, Tsui☆Teru 2CE93, Megane
-  Choukyou 70F13, Draculius 2D4C3, Toriko no Chigiri 77FA3 and You∽Gaku 73740; Foster's rows600
-  (HK456, HK7, STAGE, Shi-Ka-E-Shi); Niwaka Ane's copy32; Najimi no Oba-chan's enlarge16. ScnBoot
-  now tells a routine without a C# version when it is first called and ends with exit code 3;
-  tests/sweep.ps1 and newgame.ps1 make it an error.
 - [ ] **Known builds**: a game's build told by the SHA-256 (and size) of its .exe, for the
   scheme and keys (Re:Rem Plus's re-release has another DecodeBin date under the same .exe name),
   `03C2`'s value, and in the library whether that build was played through; and START.SCN's
@@ -140,26 +140,26 @@ The plan, its steps and what each part of the C# engine still lacks in C++: [hyb
   alone, below, would make each try seconds instead of two minutes).
 - [ ] **Switch: scale32's one pass (ScaleRowDirect, 2026-11-30) checked on the console**: built,
   not run there yet; the pictures of a devrun (sjslow calls the MMX scale32 165 times) against
-  ScnBoot's of the same script.
+  scnboot's of the same script on a PC.
 - [ ] **Switch: ID's opening (palette8 2x) in place and on several cores**: the C++ version
   writes each row into a buffer and copies it twice; written straight into the picture and its
   300 rows shared out with ParallelRows (one frame of the opening a call).
 
-- [ ] **macOS releases, Apple's ARM Macs and Intel ones** (`osx-arm64`, `osx-x64`). In place:
+- [ ] **macOS, tried on real Macs** (`osx-arm64`, `osx-x64`; released since 0.9.1.2). In place:
   Avalonia, SkiaSharp and SDL3 ship both; the C++ engine (`libopenshiina_engine.dylib`), `mmap`
   flags/16 KB pages and `MAP_FIXED` release; names compared without case; Hiragino / Osaka among
   the Japanese stand-ins; PointerWarp through CoreGraphics; NEON on ARM / AVX2 when present;
   `~/Library/Application Support/OpenShiina` for saves; `AppUpdater` in-place `.app` bundle swap
   with `-macos-arm64`/`-macos-x64` packages; `.icns` icons (`LogoGen`), `tools/package-macos.sh`
-  with ad-hoc `codesign`, `release.yml`'s `macos` job, and MoltenVK (`VK_KHR_portability_enumeration`
-  / `VK_KHR_portability_subset`, `libMoltenVK.dylib` bundled).
+  with ad-hoc `codesign`, and `release.yml`'s `macos` job.
   Still to try / check:
   - Without Apple's notarization (a paid developer account) Gatekeeper stops the first download:
     the release text says how to open it (System Settings > Privacy & Security > Open Anyway, or
     `xattr -dr com.apple.quarantine`; right-click > Open no longer does it from macOS 15).
   - The pace without `timeBeginPeriod`'s 1 ms clock, Retina (2x) with FSR and a resized window
-    (the clicks of Nukitashi 2's 0456), Cmd keys, full screen, MoltenVK compute kernels on Metal,
-    and ScnBoot sweeps on CI's ARM runner against the PC's pictures.
+    (the clicks of Nukitashi 2's 0456), Cmd keys, full screen, and scnboot sweeps on CI's ARM
+    runner against the PC's pictures.
+  - The GPU mode: the C++ engine's Vulkan code is not built for macOS, and MoltenVK is no longer
+    bundled since the C# engine's GPU mode went (0.9.2).
 - [ ] iOS player on `OpenShiina.App`.
-- [ ] The games on Linux and macOS (compatibility.md, Platforms), and the flat memory's `mmap`
-  path there.
+- [ ] The games on Linux and macOS, swept and recorded (compatibility.md, Platforms).

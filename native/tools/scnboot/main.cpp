@@ -1,6 +1,6 @@
 // scnboot: the C# test runner tests/OpenShiina.ScnBoot on the C++ core - a game's scripts run with
 // no screen, the clock 1/60 s a frame, music never decoded but its length known - with the
-// switches and the output tests/sweep.ps1 reads (sweep.ps1 -Engine cpp):
+// switches and the output tests/sweep.ps1 reads:
 //
 //   scnboot <game folder> [frames] [picture folder] [every]
 //

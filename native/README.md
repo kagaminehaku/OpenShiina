@@ -1,35 +1,94 @@
 # OpenShiina native
 
-The player's core in C++. It is the Nintendo Switch player (homebrew, libnx) and, since 0.9.0, the
-engine the Windows, Linux and Android players run games on by default: the library
-`openshiina_engine` behind a C API (`include/openshiina.h`), with the interface left in C#
-([docs/hybrid.md](../docs/hybrid.md)). It is now the only engine: the C# engine it was
-written from, file by file (each C++ file names the C# one it comes from), and checked against on
-the same games, is kept on the branch `legacy-csharp-engine`.
+The engine in C++, the only one: every player runs its games on it.
 
-## What is here so far
+- **Windows, macOS, Linux, Android**: the library `openshiina_engine` behind a C API
+  (`include/openshiina.h`), called by the players and OpenShiina Tools, whose interface is C#
+  (`src/OpenShiina.App`, through `src/OpenShiina.Native`).
+- **Nintendo Switch**: linked into the homebrew player (`player`, libnx and deko3d).
 
-| Part | C# | State |
-|---|---|---|
-| Archives: WARC 1.0-1.7, every scheme and ExtraCrypt of Formats.Json | `Archives`, `IO` | Done: on PC the 20,878 files of 15 games (the 11 GRAND†CROSS games, Vanquish, Cleavage, Ao no Juuai, Shojo Mama) the same as the C# player's; on a Switch Lite, Vanquish's the same as on PC (1.1 s) |
-| The SCN interpreter: memory, heap, stack, modules, the main loop, decoding, operands; the core opcodes, the calculator, system, events, window, paint, surfaces, pictures, files, text, input, printf, sound, draw, sprites, music, menus, effects, GDI, RIOSUB, v2.50's opcodes | `Scripting/ScnVm*.cs`, `ScnOpcodes.cs` | In progress: `tools/scnrun` runs the 11 GRAND†CROSS games' first 600 frames with every opcode run as often as in ScnBoot (`ScnVm.Pending.cpp` holds what the parts not ported yet give the core) |
-| The embedded routines' C++ versions: the smaller ones, and the zooms, pans, blends and blurs (subpixel32, enlarge32, scale32 and its SSE2 build, scale16, enlarge16, scale area, blend32, shift32, rule alpha, blur32, compare16, Sorcery Jokers' movie 3:2) | `Scripting/ScnVm.NativeRoutines.cs`, `ScnVm.NativeKernels.cs` and the files it calls | Done for the games run so far: the window's pictures every 10 frames the same as ScnBoot's (`SCNRUN_PICTURES`, `tools/scnrun/screencompare.py`) |
-| GDI's Ellipse without Windows | `Platform/DibShapes.cs` | Done: `tools/ellipsecheck` gives the C# GdiEllipseCheck's counts against GDI (every size to 96 x 96: 8 of 9,216 differ by a pixel; circles to 1,100 across: none) |
-| A game's archives as the scripts name their files | `Game/GameData.cs` | Done (used by scnrun) |
-| The embedded x86 routines' signatures (what their C++ versions are found by) | `Scripting/X86Routine.cs` | Done: `tools/routinecheck`, 361 routines of 21 games the same as the C# player's (signature, instructions, calls, loops) |
-| The scripts' 4 GB of memory, given in 1 MB parts on first use | `Scripting/ScnAddressSpace.cs` | Done on PC (`tools/spacetest`: 100,000 random operations against a model, discards, threads); on the Switch the parts are heap memory mapped with `svcMapProcessCodeMemory`: the same checks pass on a Switch Lite |
-| A game's RIO.INI: its engine version, first script, screen size and save folder | `Game/GameSetup.cs` | Done (used by the Switch player) |
-| Movies (05B5-05C3, 0514, 0516, 055E): MPEG-1 system streams, their Layer II sound | `Scripting/ScnVm.Movie.cs`, `Formats/MpegVideo.cs`, `Formats/MpegAudio.cs` | MPEG-1 done: `tools/moviecheck` gives the same SHA-256 for every frame as the C# decoder (Bitch Gakuen's opening, 2,818 frames of 1280 x 720). On the Switch a fast fixed-point inverse DCT (within IEEE 1180; `moviecheck --fast`: PSNR 59 dB at worst against the C# decoder) and the frames decoded ahead on a thread of their own (`formats/MovieAhead`): the movies have one slice a picture. Windows Media (VC-1, WMA) not yet: a .wmv with an .mpg beside it plays as that one, as in the C# player |
-| The sounds: sound buffers, music streams, their mixer (Ogg Vorbis, OGV, PAD, WAVE; a movie's MPEG audio) | `Audio/*.cs`, `Formats/AudioDecoder.cs` | In progress (`src/audio`, the Switch player only): stb_vorbis and minimp3 where the C# player has NVorbis and NLayer; other rates resampled linearly |
-| The pixel routines' rows on several cores | `Scripting/ParallelRows.cs` | Done: the same pieces as the C# player's, on a pool of its own (on the Switch cores 1 and 2 besides the interpreter's 0); the 11 games' pictures the same |
-| The Switch player: SDL2 window and input, the Switch's shared fonts through FreeType, saves in `sdmc:/OpenShiina/Saves/<game>` | `Platform`, `Rendering` | In progress (`player/main_switch.cpp`): Azu Plus plays on a Switch Lite at 50-54 frames a second, its first route to its end |
+It was written from the C# engine the players ran until 0.9.1.2, file by file (each C++ file names
+the C# one it comes from), and checked against it on the same games. That engine is kept on the
+branch `legacy-csharp-engine`, with the tools that compared the two.
 
-`tools/arcdump` decodes every file of a game's archives and prints the SHA-256 of each; on the
-Switch it is `arcdump.nro`.
+## The boundary
+
+| In the engine (`src`) | In the players |
+|---|---|
+| the SCN interpreter, its opcodes, the C++ versions of the games' embedded x86 routines | the window, showing and scaling the picture (FSR 1, Anime4K) |
+| archives, encryption schemes, formats (S25, MI4, PNG, MPEG-1 and Windows Media movies) | keyboard, mouse, touch and controllers, given as Win32 window messages |
+| decoding and mixing the sound | the sound device, which pulls the mixed samples |
+| text and shapes drawn in the game's pictures | the font files and their rasterizer (GDI on Windows, Skia, FreeType on the Switch) |
+| starting a game from its folder, its saves, file cache, reading ahead | the game library, settings, updates |
+| reading and applying translation tables | downloading shared translations |
+| the GPU mode's kernels (Vulkan here, deko3d in the Switch player) | whether it is on |
+
+The interpreter has no x86 interpreter behind it: an embedded routine is found by its code's
+signature and runs as its C++ version, and one without a version stops the game with an error
+([adding-a-game.md](../docs/adding-a-game.md#4-routines-without-c)).
+
+## The C API
+
+`include/openshiina.h` says everything; in short:
+
+| Function | What it does |
+|---|---|
+| `os_version` | the API's version; `os_create` refuses a player built against another |
+| `os_create`, `os_destroy` | an engine for one game folder, with the player's callbacks (window title, full screen, message boxes, log lines, fonts); its end, threads included |
+| `os_set` | a setting by name: the translation, file cache, controller, GPU mode... Most count only before the first frame |
+| `os_frame` | one frame: running, ended, or an error |
+| `os_message` | a window message in (keys, mouse, wheel, focus, close) |
+| `os_picture` | the window's picture and the part that changed |
+| `os_mix` | the next mixed samples, from the player's sound thread |
+| `os_report` | text by name: the error, the game, the line shown, the GPU taken, where the time went |
+
+Every call on one engine comes from one thread at a time, except `os_mix`. Text is UTF-8, and
+nothing thrown crosses the boundary.
+
+## What is where
+
+| Folder | Contents |
+|---|---|
+| `src/scripting` | the interpreter (`ScnVm.*.cpp`), the embedded routines, the vector rows (`VectorRows`, `Simd.h`: SSE2 or NEON, AVX2 where the processor has it), rows shared between cores (`ParallelRows`) |
+| `src/archives`, `src/io` | WARC 1.0-1.7 and every scheme of `Formats.Json` |
+| `src/formats`, `src/audio` | pictures, movies (MPEG-1; WMV3 / VC-1, WMA), sound and the mixer |
+| `src/game` | a game's files and settings, finding its scheme, translation tables |
+| `src/platform` | GDI's text and shapes on Windows, its ellipses elsewhere, the Vulkan GPU mode |
+| `src/text` | Shift-JIS, Big5, GBK and Unicode tables |
+| `src/api` | the C API |
+| `player` | the Switch player, and the GPU mode's shaders (`player/vulkan` for PCs, `player/compute` and `player/shaders` for the Switch) |
+
+`Formats.Json` and the opcode tables (`ScnOps`) are the players' own, in `src/OpenShiina.Core/Data`.
+
+## Tools
+
+Built with everything but the Switch player (`scnrun` and `ellipsecheck` on Windows only):
+
+| Tool | What it does |
+|---|---|
+| `scnboot` | runs a game without a screen, or one of its scenarios to its end; `tests/sweep.ps1` and `tests/newgame.ps1` run it. Its switches are at the top of `tools/scnboot/main.cpp` |
+| `scnrun` | the first frames of a game, their opcodes and pictures (below) |
+| `kernelcheck` | the vector rows against their plain loops, on random rows |
+| `arcdump` | decodes every file of a game's archives and prints the SHA-256 of each (on the Switch, `arcdump.nro`) |
+| `readbench` | times reading, decrypting and unpacking a game's files |
+| `routinecheck` | the embedded routines' signatures against the list the C# engine's `ScnTools routines` made |
+| `moviecheck`, `gaijicheck` | movies' frames and translations, printed to be compared with the C# engine's |
+| `ellipsecheck`, `spacetest` | the ellipses against GDI; the scripts' 4 GB of memory against a model |
 
 ## Build
 
-PC (Windows, Visual Studio 2026 with the C++ tools; CMake and Ninja come with it):
+Windows, the engine library the players load and `scnboot` (MSYS2's UCRT64 cmake, Ninja and g++):
+
+```
+cmake -S native -B native/build-mingw -G Ninja -DCMAKE_SYSTEM_NAME=Windows -DCMAKE_BUILD_TYPE=Release
+cmake --build native/build-mingw
+```
+
+The GPU mode is built in when the Vulkan headers are there (`mingw-w64-ucrt-x86_64-vulkan-headers`;
+`libvulkan-dev` on Linux; not on macOS).
+
+Windows, the tools with Visual Studio 2026's C++ tools (CMake and Ninja come with it), into
+`native/build`, where the players do not look:
 
 ```
 native\build-pc.cmd
@@ -50,7 +109,9 @@ python3 native/build-linux.py
 ```
 
 Both put the library in `native/build-linux`, where `dotnet build` / `dotnet publish -r linux-x64`
-of the player takes it from (`src/OpenShiina.Native/NativeEngine.targets`).
+of the player takes it from. Every platform's folder is in `src/OpenShiina.Native/NativeEngine.targets`;
+how the releases build them (Windows on ARM with llvm-mingw, macOS, Android with the NDK) is in
+`.github/workflows/release.yml`.
 
 Switch (devkitPro with `switch-dev`, run in its MSYS2 shell):
 
@@ -59,7 +120,7 @@ native/build-switch.sh
 ```
 
 The build turns off fused multiply-adds (`-ffp-contract=off`): the archive keys are worked out
-with doubles, and each operation must round as in the C# player.
+with doubles, and each operation must round the same on every processor.
 
 ## Run on the Switch from the PC
 
@@ -95,7 +156,7 @@ application) it has the console's memory, about 3 GB: `tools/forwarder` builds t
 OpenShiina Loader, which starts the player first; the player's game list opens hbmenu with −, and
 HOME pauses the game, its clock and its sound.
 
-## Check against the C# player
+## Checking the archives and the interpreter
 
 ```
 native\tools\arccompare.ps1 -Work <temp folder> <game folder>...
@@ -109,11 +170,12 @@ for the same game: the C libraries' `acos`, `log`, `exp`, `pow`, `sin` and `cos`
 last bit differently there. The dumps are in `sdmc:/OpenShiina/arcdump/<folder>.txt`, its output in
 `log.txt` there.
 
-The interpreter: `scnrun <src/OpenShiina.Core/Data> <game folder> <frames> [from:to]` prints the
-opcodes run as ScnBoot (`tests/OpenShiina.ScnBoot`) does, and with `SCNRUN_PICTURES=<folder>` saves
-the window's picture every `SCNRUN_EVERY` frames as ScnBoot's picture folder does
-(`scnboot <game> <frames> <folder> <every>`); `tools/scnrun/screencompare.py <ScnBoot folder>
-<scnrun folder>` compares them pixel for pixel.
+The interpreter: `scnboot <game folder> <frames> <picture folder> <every>` saves the window's picture
+every so many frames; run it before and after a change, and `tools/scnrun/screencompare.py <folder>
+<folder>` compares the two pixel for pixel. `scnrun <src/OpenShiina.Core/Data> <game folder> <frames>
+[from:to]` prints the opcodes run (`SCNRUN_PICTURES=<folder>` and `SCNRUN_EVERY` save its pictures).
+ScnBoot, the C# engine's runner that gave the pictures to compare with while the core was written,
+is on the branch `legacy-csharp-engine`.
 
 Game folders on the SD card need Latin names: a folder with a Japanese name, written there from
 Windows, is not seen by the Switch at all.
