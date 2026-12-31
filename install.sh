@@ -75,10 +75,12 @@ if [ "$UNINSTALL" -eq 1 ]; then
                 rm -rf /opt/openshiina /opt/openshiina-tools
                 rm -f /usr/local/bin/openshiina /usr/local/bin/openshiina-tools
                 rm -f /usr/share/applications/openshiina.desktop /usr/share/applications/openshiina-tools.desktop
+                rm -f /usr/share/icons/hicolor/256x256/apps/openshiina.png /usr/share/icons/hicolor/256x256/apps/openshiina-tools.png
             else
                 rm -rf "$HOME/.local/share/OpenShiina" "$HOME/.local/share/OpenShiinaTools"
                 rm -f "$HOME/.local/bin/openshiina" "$HOME/.local/bin/openshiina-tools"
                 rm -f "$HOME/.local/share/applications/openshiina.desktop" "$HOME/.local/share/applications/openshiina-tools.desktop"
+                rm -f "$HOME/.local/share/icons/hicolor/256x256/apps/openshiina.png" "$HOME/.local/share/icons/hicolor/256x256/apps/openshiina-tools.png"
             fi
             echo "Removed OpenShiina (saves and settings were kept)."
             ;;
@@ -137,18 +139,21 @@ install_linux_pkg() {
     bin_name="$2"
     cli_name="$3"
     display_name="$4"
+    icon_source="$5"
     asset="${product}-${VER}-linux-x64.tar.gz"
     url="https://github.com/$REPO/releases/download/${TAG}/${asset}"
     if [ "$(id -u)" -eq 0 ]; then
         base_dir="/opt/${cli_name}"
         bin_dir="/usr/local/bin"
         desktop_dir="/usr/share/applications"
+        icon_dir="/usr/share/icons/hicolor/256x256/apps"
     else
         base_dir="$HOME/.local/share/${product}"
         bin_dir="$HOME/.local/bin"
         desktop_dir="$HOME/.local/share/applications"
+        icon_dir="$HOME/.local/share/icons/hicolor/256x256/apps"
     fi
-    mkdir -p "$base_dir" "$bin_dir" "$desktop_dir"
+    mkdir -p "$base_dir" "$bin_dir" "$desktop_dir" "$icon_dir"
     echo "Downloading ${asset}..."
     curl -fsSL -o "$TMPDIR_WORK/$asset" "$url"
     rm -rf "$TMPDIR_WORK/extract"
@@ -158,11 +163,14 @@ install_linux_pkg() {
     mv "$TMPDIR_WORK/extract/$product" "$base_dir"
     chmod +x "$base_dir/$bin_name"
     ln -sf "$base_dir/$bin_name" "$bin_dir/$cli_name"
+    # The package has no icon file: the repository's, at the release's tag (without it, the menu's own)
+    curl -fsSL -o "$icon_dir/${cli_name}.png" "https://raw.githubusercontent.com/$REPO/$TAG/$icon_source" || rm -f "$icon_dir/${cli_name}.png"
     cat > "$desktop_dir/${cli_name}.desktop" <<EOF
 [Desktop Entry]
 Type=Application
 Name=${display_name}
 Exec=${base_dir}/${bin_name} %f
+Icon=${cli_name}
 Terminal=false
 Categories=Game;
 EOF
@@ -182,9 +190,9 @@ case "$OS" in
             echo "Linux prebuilt releases currently ship for x86_64 only (detected: $ARCH_RAW)." >&2
             exit 1
         fi
-        install_linux_pkg "OpenShiina" "OpenShiina" "openshiina" "OpenShiina"
+        install_linux_pkg "OpenShiina" "OpenShiina" "openshiina" "OpenShiina" src/OpenShiina.App/Resources/icon.png
         if [ "$INSTALL_TOOLS" -eq 1 ]; then
-            install_linux_pkg "OpenShiinaTools" "OpenShiinaTools" "openshiina-tools" "OpenShiina Tools"
+            install_linux_pkg "OpenShiinaTools" "OpenShiinaTools" "openshiina-tools" "OpenShiina Tools" src/OpenShiina.Tools/Resources/icon.png
         fi
         case ":${PATH:-}:" in
             *":$HOME/.local/bin:"*) ;;

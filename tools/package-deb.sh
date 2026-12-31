@@ -16,6 +16,7 @@ summary="$8"
 deb_version="${version/-/\~}"
 
 stage="$(mktemp -d)"
+chmod 755 "$stage"
 trap 'rm -rf "$stage"' EXIT
 
 mkdir -p \
@@ -57,7 +58,7 @@ Architecture: amd64
 Installed-Size: ${installed_kb}
 Maintainer: kagaminehaku <blomaway@gmail.com>
 Homepage: https://github.com/kagaminehaku/OpenShiina
-Depends: libc6, libfontconfig1, libfreetype6, libice6, libsm6, libx11-6
+Depends: libc6, libfontconfig1, libfreetype6, libgcc-s1, libice6, libsm6, libstdc++6, libx11-6
 Recommends: fonts-noto-cjk | fonts-ipafont-gothic, libvulkan1
 Description: ${summary}
  Unofficial, open-source player and tools for visual novels made with the

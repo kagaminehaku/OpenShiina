@@ -18,6 +18,8 @@ What changed in each release of OpenShiina, the newest first. The downloads are 
   GPU mode on Macs.
 - **Linux: updating after a game was played no longer crashes**: the update wrote over the engine
   library the running program still had loaded, and it ended with a segmentation fault as it quit.
+- **Linux packages**: `install.sh` gives the menu entries their icons, and the `.deb` names the C++
+  runtime it needs (`libstdc++6`, `libgcc-s1`).
 
 ## 0.9.2.1 (2026-12-17)
 
