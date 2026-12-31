@@ -402,7 +402,8 @@ public sealed class SettingsView : UserControl
             Spacing = 8,
             Children =
             {
-                new TextBlock { Text = title.ToUpperInvariant(), FontSize = 12, FontWeight = FontWeight.SemiBold, LetterSpacing = 1.2, Margin = new Thickness(4, 0, 0, 0) }
+                // (room above the letters: a TextBlock cuts what is over its line, as the marks of Ô and Ữ with the Mac's font)
+                new TextBlock { Text = title.ToUpperInvariant(), FontSize = 12, FontWeight = FontWeight.SemiBold, LetterSpacing = 1.2, Margin = new Thickness(4, 0, 0, 0), Padding = new Thickness(0, 4, 0, 0) }
                     .Use(TextBlock.ForegroundProperty, PlayerTheme.Keys.HighlightText),
                 new Border { Padding = new Thickness(16, 14), CornerRadius = new CornerRadius(12), BorderThickness = new Thickness(1), Child = card }
                     .Use(Border.BackgroundProperty, PlayerTheme.Keys.Surface).Use(Border.BorderBrushProperty, PlayerTheme.Keys.Border),

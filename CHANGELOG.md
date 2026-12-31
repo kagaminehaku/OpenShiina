@@ -18,6 +18,7 @@ What changed in each release of OpenShiina, the newest first. The downloads are 
   GPU mode on Macs.
 - **macOS: the menu bar has the program's name**: it said "Avalonia Application", with an "About
   Avalonia" (OpenShiina Tools too).
+- **macOS: the settings' headings keep their marks**: in Vietnamese, "NGÔN NGỮ" showed as "NGON NGƯ".
 - **Linux: updating after a game was played no longer crashes**: the update wrote over the engine
   library the running program still had loaded, and it ended with a segmentation fault as it quit.
 - **Linux packages**: `install.sh` gives the menu entries their icons, and the `.deb` names the C++
