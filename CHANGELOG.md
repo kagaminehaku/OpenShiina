@@ -4,7 +4,7 @@ What changed in each release of OpenShiina, the newest first. The downloads are 
 [Releases](https://github.com/kagaminehaku/OpenShiina/releases) page; the state of every game is in
 [docs/compatibility.md](docs/compatibility.md).
 
-## Unreleased
+## 0.9.3 (2026-12-31)
 
 - **Cleavage's later releases play through** (164 games, 169 releases)
   ([#9](https://github.com/kagaminehaku/OpenShiina/issues/9)): the budget release of 2007 and the
@@ -26,6 +26,10 @@ What changed in each release of OpenShiina, the newest first. The downloads are 
   trackpad's tap can be, did nothing on the games' buttons.
 - **Linux: updating after a game was played no longer crashes**: the update wrote over the engine
   library the running program still had loaded, and it ended with a segmentation fault as it quit.
+- **Windows: updating after a game was played works**: the update could not replace the engine library
+  the running program still had loaded, and left the new program beside the old engine, saying it was up
+  to date. When a file cannot be replaced, the old ones are now all put back; and an update to this
+  version that 0.9.2.1 left half done is finished when it first starts.
 - **Linux packages**: `install.sh` gives the menu entries their icons, and the `.deb` names the C++
   runtime it needs (`libstdc++6`, `libgcc-s1`).
 

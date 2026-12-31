@@ -257,13 +257,20 @@ ShiinaRio's. Playing it would take a small player of its own (todo.md).
 | Windows 10 / 11 (x64) | Avalonia (`OpenShiina.Desktop`; the WPF player of 0.2.0 and before is on the branch `legacy-wpf`) | ✅ The games above | 2026-10-15 |
 | Windows on ARM | Avalonia (`OpenShiina.Desktop`) | ⚪ Released; no game run recorded here | |
 | Android | Avalonia (`OpenShiina.Android`), Release built with LLVM | 🟢 Plays | 2026-10-08 |
-| Linux, macOS | Avalonia (`OpenShiina.Desktop`) | ⚪ Released; no game run recorded here | |
+| Linux (x64) | Avalonia (`OpenShiina.Desktop`), on Linux Mint 22.3, X11 | 🟢 Plays: a few games tried | 2026-12-31 |
+| macOS (Intel) | Avalonia (`OpenShiina.Desktop`) | 🟡 Starts: games were run, none recorded here to its end | 2026-12-31 |
+| macOS (Apple Silicon) | Avalonia (`OpenShiina.Desktop`) | ⚪ Released; no game run recorded here | |
 | Nintendo Switch | homebrew (`native/player`) | 🟢 Plays: a few games tried ([switch.md](switch.md)) | |
 | iOS | not written yet | ⚪ Planned | |
 
 **Windows** The games were played and checked on Windows 10 (6 cores, RTX 2070, a 240 Hz
 screen). At the game's own pace a title screen costs about as much processor as the original
 exe (Re:Rem Plus's: about 3% of the machine for both). The GPU mode needs a Vulkan driver.
+
+**Linux** On Linux Mint 22.3 (kernel 7.0, glibc 2.39, X11) every scenario of Azu Plus, Aneiro, Maki
+Fes! and Re:Rem Plus runs to its end in scnboot with the lines shown on Windows. In the player: Cleavage
+and CC Hospital (their Chinese releases, text in Big5), Raillore with its Vietnamese translation, and
+Nukitashi 2's clicks after the window's size changed. Not tried: the GPU mode, Wayland, a controller.
 
 **Android** Checked on a Galaxy S7 (Exynos 8890, Mali-T880, Vulkan 1.0) with Maki Fes!: it
 plays, 18.4 frames a second over a session from its perf.log (6.2 before the Release build used

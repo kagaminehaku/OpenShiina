@@ -145,7 +145,7 @@ What the C# engine had and the C++ core ([native/README.md](../native/README.md)
   writes each row into a buffer and copies it twice; written straight into the picture and its
   300 rows shared out with ParallelRows (one frame of the opening a call).
 
-- [ ] **macOS, tried on real Macs** (`osx-arm64`, `osx-x64`; released since 0.9.1.2). In place:
+- [ ] **macOS, tried on Apple Silicon and further on Intel** (`osx-arm64`, `osx-x64`; released since 0.9.1.2). In place:
   Avalonia, SkiaSharp and SDL3 ship both; the C++ engine (`libopenshiina_engine.dylib`), `mmap`
   flags/16 KB pages and `MAP_FIXED` release; names compared without case; Hiragino / Osaka among
   the Japanese stand-ins; PointerWarp through CoreGraphics; NEON on ARM / AVX2 when present;
@@ -162,4 +162,5 @@ What the C# engine had and the C++ core ([native/README.md](../native/README.md)
   - The GPU mode: the C++ engine's Vulkan code is not built for macOS, and MoltenVK is no longer
     bundled since the C# engine's GPU mode went (0.9.2).
 - [ ] iOS player on `OpenShiina.App`.
-- [ ] The games on Linux and macOS, swept and recorded (compatibility.md, Platforms).
+- [ ] The games on macOS, swept and recorded; on Linux, the GPU mode, Wayland and a controller
+  (compatibility.md, Platforms).
