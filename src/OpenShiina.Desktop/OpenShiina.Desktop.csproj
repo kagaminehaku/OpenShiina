@@ -22,9 +22,9 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="Avalonia.Desktop" Version="12.1.3" />
+    <PackageReference Include="Avalonia.Desktop" Version="12.2.2" />
     <!-- The native Wayland backend, used with OPENSHIINA_WAYLAND=1 (experimental in Avalonia 12.1) -->
-    <PackageReference Include="Avalonia.Wayland" Version="12.1.3" />
+    <PackageReference Include="Avalonia.Wayland" Version="12.2.2" />
   </ItemGroup>
 
   <ItemGroup>

@@ -19,6 +19,9 @@ What changed in each release of OpenShiina, the newest first. The downloads are 
 - **macOS: the menu bar has the program's name**: it said "Avalonia Application", with an "About
   Avalonia" (OpenShiina Tools too).
 - **macOS: the settings' headings keep their marks**: in Vietnamese, "NGÔN NGỮ" showed as "NGON NGƯ".
+- **macOS: a game's picture fills the window every time**: now and then a game started with its picture
+  twice as large and cut off at the right and bottom, the library after it too (Avalonia 12.2.2; 12.1.3
+  could keep drawing at the window's former size).
 - **Quick clicks and key presses are no longer missed**: one let go within a frame (1/60 s), as a
   trackpad's tap can be, did nothing on the games' buttons.
 - **Linux: updating after a game was played no longer crashes**: the update wrote over the engine
