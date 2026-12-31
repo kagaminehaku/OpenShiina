@@ -840,7 +840,9 @@ bool ScnVm::Scale32(int dst, int dstPitch, int dl, int dt, int dr, int db, int s
 
             // the general loop's register copy of the shared first column (see the top)
             bool ownLoop = e.Flags == 0xC0 && e.Count <= 1;
-            auto extra = ownLoop ? std::nullopt : firstLast;
+            std::optional<std::pair<uint32_t, uint32_t>> extra;
+            if (!ownLoop && firstLast)
+                extra.emplace(*firstLast);
             std::optional<Words> sharedFirst, sharedLast;
             if (!ownLoop && !carried.empty())
                 sharedFirst = carried[r].first, sharedLast = carried[r].second;
