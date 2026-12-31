@@ -187,12 +187,18 @@ public sealed class PlayerSettings
         _ => GameController,
     };
 
+    /// <summary>
+    /// The players that have the GPU mode: Windows and Linux. Not phones yet (its choices were measured
+    /// on PCs), nor Macs, whose engine library is built without it (native/CMakeLists.txt).
+    /// </summary>
+    public static bool HasGpuMode => !OperatingSystem.IsAndroid() && !OperatingSystem.IsMacOS();
+
     /// <summary>The GPU mode for a game: the setting, or OPENSHIINA_GPU (0 off, anything else on).</summary>
     public bool GpuForGame() => Environment.GetEnvironmentVariable("OPENSHIINA_GPU") switch
     {
         "0" => false,
         { Length: > 0 } => true,
-        _ => GpuMode && !OperatingSystem.IsAndroid(),
+        _ => GpuMode && HasGpuMode,
     };
 
     /// <summary>The frame rate meter: in the title, and perf.log; OPENSHIINA_PERF=0 none, =log both, else the title.</summary>
@@ -209,11 +215,10 @@ public sealed class PlayerSettings
     [
         new(SettingsPages.Graphics, Strings.GroupOnScreen, Strings.ShowFrameRate, Strings.ShowFrameRateHelp,
             s => s.ShowFrameRate, (s, on) => s.ShowFrameRate = on),
-        // (not on phones yet: the GPU mode's choices were measured on PCs)
-        .. (OperatingSystem.IsAndroid()
-            ? Array.Empty<SettingSwitch>()
-            : [new SettingSwitch(SettingsPages.Graphics, Strings.GroupGpu, Strings.GpuMode, Strings.GpuModeHelp,
-                s => s.GpuMode, (s, on) => s.GpuMode = on)]),
+        .. (HasGpuMode
+            ? [new SettingSwitch(SettingsPages.Graphics, Strings.GroupGpu, Strings.GpuMode, Strings.GpuModeHelp,
+                s => s.GpuMode, (s, on) => s.GpuMode = on)]
+            : Array.Empty<SettingSwitch>()),
         new(SettingsPages.Game, Strings.GroupControls, Strings.GameController, Strings.GameControllerHelp,
             s => s.GameController, (s, on) => s.GameController = on),
         new(SettingsPages.Game, Strings.GroupInBackground,

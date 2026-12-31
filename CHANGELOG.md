@@ -14,6 +14,8 @@ What changed in each release of OpenShiina, the newest first. The downloads are 
   saves stay the game's.
 - **Chinese text of games without scenario files**: a game whose text is in its SCN modules, as
   Cleavage's, now has its code page (Big5 or GBK) told from the modules' strings; it showed boxes.
+- **macOS: no GPU mode switch**: Settings > Graphics showed one that did nothing, as the engine has no
+  GPU mode on Macs.
 
 ## 0.9.2.1 (2026-12-17)
 
